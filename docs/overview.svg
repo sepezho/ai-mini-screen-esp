@@ -1,0 +1,27 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="820" height="360" viewBox="0 0 820 360" role="img" aria-labelledby="title">
+  <title id="title">AI Screen running on a Mac and a Waveshare ESP32 display connected over USB-C</title>
+  <rect width="820" height="360" rx="24" fill="#0c1422"/>
+  <rect x="48" y="77" width="323" height="191" rx="17" fill="#1e3044" stroke="#496783" stroke-width="3"/>
+  <rect x="61" y="90" width="297" height="165" rx="9" fill="#101d2d"/>
+  <path d="M25 268h369l-24 16H49Z" fill="#496783"/>
+  <path d="M359 224h76q22 0 22-22v-18q0-18 18-18h58" fill="none" stroke="#65d9e3" stroke-width="4"/>
+  <text x="423" y="257" fill="#a0acbe" font-family="system-ui" font-size="14">USB-C</text>
+  <g font-family="system-ui">
+    <text x="82" y="130" fill="#f1f5fc" font-weight="700" font-size="27">AI Screen</text>
+    <text x="82" y="168" fill="#a0acbe" font-size="16">Claude Code · Codex CLI</text>
+    <text x="82" y="207" fill="#65d9e3" font-size="16">Local hooks → display frames</text>
+    <text x="164" y="320" fill="#a0acbe" font-size="15">macOS 14+</text>
+    <text x="561" y="320" fill="#a0acbe" font-size="15">ESP32-C6 · 240 × 240</text>
+  </g>
+  <rect x="526" y="51" width="247" height="244" rx="18" fill="#1e3044" stroke="#496783" stroke-width="3"/>
+  <rect x="540" y="65" width="219" height="216" rx="9" fill="#070e18"/>
+  <g font-family="monospace">
+    <text x="553" y="100" fill="#65d9e3" font-size="18">USB LIVE</text>
+    <text x="553" y="134" fill="#f1f5fc" font-size="19">Claude</text>
+    <text x="553" y="164" fill="#70efaf" font-size="18">Working</text>
+    <text x="553" y="196" fill="#f1f5fc" font-size="13">Processing request</text>
+    <rect x="691" y="205" width="51" height="36" rx="5" fill="none" stroke="#70efaf"/>
+    <text x="701" y="229" fill="#70efaf" font-size="19">^_^</text>
+    <text x="553" y="261" fill="#a0acbe" font-size="12">1 working · 0 waiting</text>
+  </g>
+</svg>

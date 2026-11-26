@@ -1,0 +1,148 @@
+import Foundation
+import Darwin
+import IOKit
+
+struct USBDevice: Identifiable, Hashable, Sendable {
+    let path: String
+    let id: UInt64
+
+    var name: String { URL(fileURLWithPath: path).lastPathComponent }
+}
+
+final class SerialScreens: @unchecked Sendable {
+    private struct Connection {
+        let fd: Int32
+        let opened: Date
+        var received = ""
+        var role: String?
+    }
+    private let queue = DispatchQueue(label: "ai.screen.serial", qos: .utility)
+    private var connections: [String: Connection] = [:]
+    private var retryAfter: [String: Date] = [:]
+
+    private var flashing: String?
+
+    func flash(device: USBDevice, completion: @escaping @Sendable (String) -> Void) {
+        queue.async {
+            let port = device.path
+            guard self.flashing == nil, Self.devices()[port] == device else {
+                completion("The selected ESP is unavailable.")
+                return
+            }
+            self.flashing = port
+            if let connection = self.connections.removeValue(forKey: port) { close(connection.fd) }
+            DispatchQueue.global(qos: .userInitiated).async {
+                let result = FirmwareInstaller.upload(port: port) {
+                    Self.devices()[port] == device
+                }
+                self.queue.async {
+                    self.flashing = nil
+                    completion(result)
+                }
+            }
+        }
+    }
+
+    private static func devices() -> [String: USBDevice] {
+        guard let matching = IOServiceMatching("IOSerialBSDClient") else { return [:] }
+        var iterator: io_iterator_t = 0
+        guard IOServiceGetMatchingServices(kIOMainPortDefault, matching, &iterator) == KERN_SUCCESS else { return [:] }
+        defer { IOObjectRelease(iterator) }
+        var paths: [String: USBDevice] = [:]
+        while case let service = IOIteratorNext(iterator), service != 0 {
+            defer { IOObjectRelease(service) }
+            let path = IORegistryEntryCreateCFProperty(service, "IOCalloutDevice" as CFString,
+                                                       kCFAllocatorDefault, 0)?.takeRetainedValue() as? String
+            guard let path, path.hasPrefix("/dev/cu.usbmodem") else { continue }
+            let vendor = IORegistryEntrySearchCFProperty(service, kIOServicePlane, "idVendor" as CFString,
+                kCFAllocatorDefault, IOOptionBits(kIORegistryIterateRecursively | kIORegistryIterateParents)) as? NSNumber
+            var id: UInt64 = 0
+            if vendor?.intValue == 0x303a, IORegistryEntryGetRegistryEntryID(service, &id) == KERN_SUCCESS {
+                paths[path] = USBDevice(path: path, id: id)
+            }
+        }
+        return paths
+    }
+
+    private func connect(_ path: String) -> Connection? {
+        let fd = open(path, O_RDWR | O_NOCTTY | O_NONBLOCK)
+        guard fd >= 0 else { return nil }
+        var settings = termios()
+        guard ioctl(fd, TIOCEXCL) == 0, tcgetattr(fd, &settings) == 0 else { close(fd); return nil }
+        cfmakeraw(&settings)
+        settings.c_cflag |= tcflag_t(CLOCAL | CREAD)
+        cfsetspeed(&settings, speed_t(B115200))
+        guard tcsetattr(fd, TCSANOW, &settings) == 0 else { close(fd); return nil }
+        var signals = Int32(TIOCM_DTR | TIOCM_RTS)
+        _ = ioctl(fd, TIOCMBIC, &signals)
+        return Connection(fd: fd, opened: Date())
+    }
+
+    private func send(_ string: String, to fd: Int32) -> Bool {
+        let data = Data(string.utf8)
+        return data.withUnsafeBytes { bytes in
+            guard let base = bytes.baseAddress else { return true }
+            var offset = 0
+            while offset < bytes.count {
+                let count = Darwin.write(fd, base.advanced(by: offset), bytes.count - offset)
+                if count > 0 { offset += count; continue }
+                if count < 0 && errno == EINTR { continue }
+                if count < 0 && errno == EAGAIN {
+                    var descriptor = pollfd(fd: fd, events: Int16(POLLOUT), revents: 0)
+                    if poll(&descriptor, 1, 40) > 0 && descriptor.revents & Int16(POLLOUT) != 0 { continue }
+                }
+                return false
+            }
+            return true
+        }
+    }
+
+    func update(frame: ScreenFrame, report: @escaping @Sendable ([String], [USBDevice], [USBDevice]) -> Void) {
+        queue.async {
+            let devices = Self.devices()
+            let present = Set(devices.keys).subtracting(self.flashing.map { [$0] } ?? [])
+            let now = Date()
+            for path in self.connections.keys.filter({ !present.contains($0) }) {
+                if let connection = self.connections.removeValue(forKey: path) { close(connection.fd) }
+            }
+            self.retryAfter = self.retryAfter.filter { present.contains($0.key) && $0.value > now }
+            for path in present where self.connections[path] == nil && self.retryAfter[path] == nil {
+                if let connection = self.connect(path) { self.connections[path] = connection }
+                else { self.retryAfter[path] = now.addingTimeInterval(5) }
+            }
+            var ready: [String] = []
+            var unrecognized: [USBDevice] = []
+            for (path, var connection) in self.connections {
+                var buffer = [UInt8](repeating: 0, count: 1024)
+                let length = Darwin.read(connection.fd, &buffer, buffer.count)
+                if length > 0 {
+                    connection.received += String(decoding: buffer.prefix(length), as: UTF8.self)
+                    while let end = connection.received.firstIndex(where: \.isNewline) {
+                        let line = connection.received[..<end].trimmingCharacters(in: .whitespacesAndNewlines)
+                        connection.received.removeSubrange(...end)
+                        if ["ROLE=uni", "ROLE=aiscreen"].contains(line) { connection.role = line }
+                    }
+                    if connection.received.count > 2048 { connection.received = "" }
+                }
+                let alive = length > 0 || (length < 0 && (errno == EAGAIN || errno == EINTR))
+                let payload: String
+                switch connection.role {
+                case "ROLE=aiscreen": payload = frame.event
+                case "ROLE=uni": payload = frame.serial
+                default: payload = "WHOAMI\n"
+                }
+                if alive && (connection.role != nil || now.timeIntervalSince(connection.opened) < 4)
+                    && self.send(payload, to: connection.fd) {
+                    self.connections[path] = connection
+                    if connection.role != nil { ready.append(path) }
+                } else {
+                    close(connection.fd)
+                    self.connections.removeValue(forKey: path)
+                    self.retryAfter[path] = now.addingTimeInterval(5)
+                    if alive && connection.role == nil, let device = devices[path] { unrecognized.append(device) }
+                }
+            }
+            report(ready.sorted(), devices.values.sorted { $0.path < $1.path }, unrecognized.sorted { $0.path < $1.path })
+        }
+    }
+}
