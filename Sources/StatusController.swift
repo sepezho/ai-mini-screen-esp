@@ -206,12 +206,28 @@ private extension StatusController {
         try await settle()
         try check(popover.isShown && pinned, "Click did not pin the popover")
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        for (name, appearance, mode) in [
-            ("mac-light", NSAppearance.Name.aqua, DisplayMode.activity),
-            ("mac-dark", NSAppearance.Name.darkAqua, DisplayMode.activity),
-            ("mac-message-dark", NSAppearance.Name.darkAqua, DisplayMode.message)
+        for screen in DisplayMode.allCases { model.setScreen(screen, enabled: true) }
+        for (name, appearance, mode, carousel) in [
+            ("mac-light", NSAppearance.Name.aqua, DisplayMode.activity, false),
+            ("mac-dark", NSAppearance.Name.darkAqua, DisplayMode.activity, false),
+            ("mac-message-dark", NSAppearance.Name.darkAqua, DisplayMode.message, false),
+            ("mac-carousel-dark", NSAppearance.Name.darkAqua, DisplayMode.activity, true)
         ] {
+            model.carouselEnabled = carousel
+            model.showScreenSetup = carousel
             model.mode = mode
+            if carousel {
+                let selected: [DisplayMode] = [.activity, .clock]
+                for screen in DisplayMode.allCases where !selected.contains(screen) {
+                    model.setScreen(screen, enabled: false)
+                }
+                model.carouselSource = .all
+                try check(model.selectableModes == DisplayMode.allCases, "All screens omitted unchecked views")
+                model.carouselSource = .selected
+                model.setCarouselSeconds(30)
+                try check(model.selectableModes == selected && model.currentMode == .activity && model.carouselSeconds == 30,
+                          "Selected carousel settings did not reach the panel")
+            }
             content.appearance = NSAppearance(named: appearance)
             content.window?.appearance = NSAppearance(named: appearance)
             try await settle()
@@ -244,6 +260,7 @@ private extension StatusController {
             }
             try png.write(to: directory.appendingPathComponent(name + ".png"))
         }
+        try check(popover.isShown && pinned, "Panel became inactive before the close test")
         toggle()
         try await settle(500)
         try check(!popover.isShown, "Second click did not close the panel")

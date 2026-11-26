@@ -2,7 +2,6 @@
 #include <iostream>
 #include <stdexcept>
 #include "AIScreen.ino"
-#include "Landscape.h"
 
 namespace {
 struct Fixture {
@@ -11,14 +10,17 @@ struct Fixture {
   const char *wire;
 };
 constexpr Fixture fixtures[] = {
-    {"idle", View::Idle, "AI1|2|1|Agent activity|Idle|Waiting for agents|0 working  0 waiting"},
+    {"idle", View::Roster, "AI2|2|1|Agent roster|0 working  0 waiting|||0|0|1|1"},
+    {"roster", View::Roster,
+     "AI3|4|1|Agent roster|3 working  1 waiting|||3|2|1|2|2|1|1|C01:Reading files|O02:Running tests|"
+     "C2048:Needs approval|O04:Reviewing changes"},
     {"working", View::Working, "AI1|4|1|Codex|Working|Processing request|1 working  0 waiting"},
     {"attention", View::Attention,
      "AI1|3|1|Claude|Approval needed|Open the agent's terminal to respond.|1 working  1 waiting"},
     {"completion", View::Complete,
      "AI1|4|1|Codex|Turn complete|Ready for the next task.|0 working  0 waiting"},
     {"counts", View::Counts,
-     "AI1|2|1|Active agents|3 working|Claude  1   Codex  2|4 recent sessions"},
+     "AI2|2|1|Active agents|3 working||3 observed agents|1|2|1|1"},
     {"clock", View::Clock, "AI1|2|0|Local time|21:42|Thu, Nov 26|1 working  0 waiting"},
     {"message", View::Message,
      "AI1|2|1|Message|New message|The lanterns are ready for the night shift.|0 working  0 "
@@ -38,8 +40,9 @@ void checkPixels(uint32_t frame) {
   panel::render(reference, screen, frame);
   assert(std::equal(display.glass.begin(), display.glass.end(), reference.getBuffer()));
 }
-void raw(std::ofstream &out) {
-  for (uint16_t c : display.glass) {
+void raw(std::ofstream &out, const uint16_t *pixels, const uint16_t *end) {
+  for (; pixels != end; ++pixels) {
+    uint16_t c = *pixels;
     int r = c >> 11, g = c >> 5 & 63, b = c & 31;
     const char rgb[] = {char((r << 3) | (r >> 2)), char((g << 2) | (g >> 4)),
                         char((b << 3) | (b >> 2))};
@@ -51,7 +54,6 @@ void checkLayout() {
   // Only the full-bleed illustrated strip may touch the glass edges.
   uint16_t background = display.glass[0];
   for (int y = 0; y < 240; ++y) {
-    if (y >= panel::ArtTop && y < panel::ArtTop + panel::artHeight(screen.view)) continue;
     for (int x = 0; x < 240; ++x)
       if (x < 10 || x >= 230 || y < 9 || y >= 232) assert(display.glass[y * 240 + x] == background);
   }
@@ -62,8 +64,8 @@ void protocolTests() {
   send("WHO", 1);
   assert(Serial.replies.empty());
   send("AMI\r\n", 2);
-  assert(Serial.replies == "ROLE=aiscreen\n");
-  std::string event = fixtures[1].wire;
+  assert(Serial.replies == std::string("ROLE=aiscreen3|") + board.id + "|240|240\n");
+  std::string event = fixtures[2].wire;
   send(event.substr(0, 12), 100);
   assert(screen.view == View::Standby);
   send(event.substr(12) + "\n", 101);
@@ -72,11 +74,11 @@ void protocolTests() {
   send(event + "\n", 102);
   assert(display.writes == writes);
   send("AI1|7|1|A|B|C|D\nAI1|2|2|A|B|C|D\nAI1|2|1|A|B|C\nAI1|2|1|A|B|C|D|e\n", 103);
-  send(event + std::string(250, 'x') + "\n", 104);
+  send(event + std::string(480, 'x') + "\n", 104);
   send(event + std::string(1, '\0') + "x\n", 105);
   assert(display.writes == writes && lastEvent == 102);
   tick(181);
-  assert(display.top == panel::ArtTop && display.height == 98);
+  assert(display.top == panel::ArtTop && display.height == 93);
   send("AI1|4|0|Codex|Working|Busy|1 working\n", 182);
   writes = display.writes;
   tick(2000);
@@ -85,7 +87,7 @@ void protocolTests() {
   assert(screen.view == View::Working);
   tick(6183);
   assert(screen.view == View::Standby && display.height == 240);
-  send(std::string(fixtures[3].wire) + "\n", 6300);
+  send(std::string(fixtures[4].wire) + "\n", 6300);
   writes = display.writes;
   send("AI1|2|1|Codex|Turn complete|Ready for the next task.|0 working  0 waiting\n", 6301);
   assert(screen.view == View::Complete && display.writes == writes && sceneStart == 6300);
@@ -101,11 +103,37 @@ void protocolTests() {
   checkLayout();
   send("AI1|2|0|Message|New message|" + longText + "|USB\n", 6400);
   checkLayout();
-  send(std::string(fixtures[1].wire) + "\n", UINT32_MAX - 40);
+  send(std::string(fixtures[2].wire) + "\n", UINT32_MAX - 40);
   tick(40);
   assert(screen.view == View::Working && display.top == panel::ArtTop);
   tick(6100);
   assert(screen.view == View::Standby);
+  send(std::string(fixtures[1].wire) + "\n", 6200);
+  assert(screen.view == View::Roster && screen.rowCount == 4 && screen.claudeTotal == 3 &&
+         screen.codexTotal == 2 && screen.page == 1 && screen.pages == 2);
+  assert(screen.showSubs && screen.claudeSubs == 2 && screen.codexSubs == 1);
+  assert(screen.rows[2].provider == Provider::Claude && !strcmp(screen.rows[2].id, "2048"));
+  assert(!strcmp(screen.rows[1].caption, "Running tests"));
+  send("AI2|2|1|Agent roster|Idle|||3|2|0|1\n"
+       "AI2|2|1|Agent roster|Idle|||3|2|2|1\n"
+       "AI2|2|1|Agent roster|Idle|||4294967296|2|1|1\n"
+       "AI2|2|1|Agent roster|Idle|||3|2|1|1|A01:Running\n"
+       "AI2|2|1|Agent roster|Idle|||3|2|1|1|C01:Long twenty five caption!\n"
+       "AI2|2|1|Agent roster|Idle|||3|2|1|1|C01:A|C02:B|C03:C|C04:D|C05:E\n"
+       "AI3|2|1|Agent roster|Idle|||3|2|1|1|1|2|2\n"
+       "AI3|2|1|Agent roster|Idle|||3|2|1|1|x|2|1\n"
+       "AI3|2|1|Agent roster|Idle|||3|2|1|1|0|2\n", 6201);
+  assert(lastEvent == 6200 && screen.rowCount == 4);
+  send("AI2|2|1|Agent roster|Idle|||3|2|2|2|O55:Ready for input\n", 6202);
+  assert(lastEvent == 6202 && screen.page == 2 && screen.rowCount == 1 &&
+         screen.rows[0].provider == Provider::Codex && !screen.showSubs);
+
+  send("AI3|4|1|Compact roster|Idle|||3|2|1|1|2|0|0|C01:Thinking\n", 6203);
+  assert(lastEvent == 6203 && screen.view == View::Compact && !panel::animates(screen) && !screen.showSubs);
+  send("AI3|2|1|Limits|Your plan|Codex 5h 80%~Claude 5h 20%||3|2|1|1|0|0|1\n", 6204);
+  assert(screen.view == View::Limits && !strcmp(screen.detail, "Codex 5h 80%~Claude 5h 20%"));
+  send("AI3|2|1|Token usage|Local usage|" + std::string(180, 'x') + "||3|2|1|1|0|0|1\n", 6205);
+  assert(screen.view == View::Usage && strlen(screen.detail) == 180 && !panel::animates(screen));
 }
 
 void still(const char *name, const std::string &wire, const std::string &dir, uint32_t start) {
@@ -114,10 +142,63 @@ void still(const char *name, const std::string &wire, const std::string &dir, ui
   checkLayout();
   checkPixels((testMillis - sceneStart) / panel::FrameMillis);
   std::ofstream file(dir + "/" + name + ".rgb", std::ios::binary);
-  raw(file);
+  raw(file, display.glass.data(), display.glass.data() + display.glass.size());
+}
+constexpr char compactWire[] =
+    "AI3|4|1|Compact roster|3 working  1 waiting|||3|2|1|2|2|1|1|C01:Reading files|O02:Running tests|"
+    "C2048:Needs approval|O04:Reviewing changes";
+constexpr char limitsWire[] =
+    "AI3|2|0|Limits|Remaining by window|Claude 5h: 82% left~Claude week: 54% left~"
+    "Fable week: 41% left~Codex 5h: 93% left~Codex week: 32% left|Local data|0|0|1|1|0|0|1";
+constexpr char usageWire[] =
+    "AI3|2|0|Token usage|Local usage|Recent tokens  48k~GPT-6.2 Astra  30k~"
+    "Claude Fable 5.2  18k|Observed token counts|0|0|1|1|0|0|1";
+
+void responsive(const std::string &dir) {
+  std::vector<std::pair<int, int>> sizes;
+  std::ofstream detected(dir + "/profiles.txt");
+  for (const auto &profile : boardProfiles) {
+    const std::pair dimensions{profile.width(), profile.height()};
+    detected << profile.id << ' ' << dimensions.first << ' ' << dimensions.second << '\n';
+    if (std::find(sizes.begin(), sizes.end(), dimensions) != sizes.end()) continue;
+    sizes.push_back(dimensions);
+    const int w = dimensions.first, h = dimensions.second;
+    GFXcanvas16 copy(w, h), fresh(w, h);
+    for (const auto *wire : {fixtures[1].wire, compactWire, fixtures[5].wire, fixtures[6].wire,
+                            fixtures[7].wire, limitsWire, usageWire}) {
+      std::string mutableWire(wire);
+      Screen state;
+      assert(decodeScreen(mutableWire.data(), state));
+      panel::render(copy, state, 0);
+      if (panel::animates(state)) {
+        const auto area = panel::motion(copy, state, 4);
+        assert(area.top > 0 && area.height > 0 && area.top + area.height < h);
+        panel::render(fresh, state, 4);
+        assert(std::equal(copy.getBuffer(), copy.getBuffer() + w * h, fresh.getBuffer()));
+      }
+      auto *pixels = copy.getBuffer();
+      const uint16_t bg = *pixels;
+      for (int x = 0; x < w; ++x) {
+        for (int y = 0; y < h; ++y) {
+          if ((x < 9 || x >= w - 9 || y < 5 || y >= h - 5) && pixels[y * w + x] != bg) {
+            std::cerr << "Layout crossed viewport margin: " << state.title << " "
+                      << w << "x" << h << " at " << x << "," << y << '\n';
+            std::abort();
+          }
+        }
+      }
+      if (wire == fixtures[1].wire || wire == limitsWire || wire == usageWire) {
+        const auto name = wire == fixtures[1].wire ? "roster" : wire == limitsWire ? "limits" : "usage";
+        std::ofstream file(dir + "/adaptive-" + name + "-" + std::to_string(w) + "x" +
+                           std::to_string(h) + ".rgb", std::ios::binary);
+        raw(file, pixels, pixels + w * h);
+      }
+    }
+  }
 }
 void capture(const Fixture &fixture, const std::string &dir, uint32_t start) {
   // Enter through the real timeout/serial reader for each independent scene.
+  send("AI1|2|0|Agent activity|Idle|Waiting for agents|USB\n", start - 6002);
   tick(start - 1);
   if (*fixture.wire)
     send(std::string(fixture.wire) + "\n", start);
@@ -135,7 +216,7 @@ void capture(const Fixture &fixture, const std::string &dir, uint32_t start) {
       assert(display.top == panel::ArtTop && display.height < 240);
     checkPixels(i);
     checkLayout();
-    raw(file);
+    raw(file, display.glass.data(), display.glass.data() + display.glass.size());
   }
 }
 } // namespace
@@ -167,5 +248,11 @@ int main(int argc, char **argv) {
         "AI1|2|0|" + std::string(24, 'M') + "|" + std::string(24, 'W') + "|" +
             std::string(104, 'W') + "|" + std::string(36, 'W'),
         dir, start + 5000);
-  std::cout << "AI1, rollover, bounds, partial SPI and 519 full-render comparisons passed.\n";
+  still("roster-page-two", "AI2|4|1|Agent roster|3 working  1 waiting|||3|2|2|2|C05:Thinking",
+        dir, start + 6000);
+  still("compact", compactWire, dir, start + 7000);
+  still("limits", limitsWire, dir, start + 7500);
+  still("usage", usageWire, dir, start + 8000);
+  responsive(dir);
+  std::cout << "AI1–AI3 protocol, timed standby, partial SPI and responsive layout checks passed.\n";
 }

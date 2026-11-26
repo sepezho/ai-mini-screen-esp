@@ -1,6 +1,7 @@
 *
 !/.gitignore
 !/README.md
+!/AI.txt
 !/LICENSE
 !/build.sh
 !/Sources/
@@ -10,6 +11,7 @@
 !/docs/
 !/docs/*.svg
 !/Firmware/
+!/Firmware/boards.json
 !/Firmware/AIScreen/
 !/Firmware/AIScreen/AIScreen.ino
 !/Firmware/AIScreen/*.cpp
@@ -22,6 +24,7 @@
 !/Tests/Firmware/
 !/Tests/Firmware/capture.cpp
 !/Tests/Firmware/screenshots.py
+!/Tests/Firmware/compile_profiles.py
 !/Tests/Firmware/host/
 !/Tests/Firmware/host/*.h
 !/Tests/Firmware/Goldens/

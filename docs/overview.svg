@@ -16,12 +16,16 @@
   <rect x="526" y="51" width="247" height="244" rx="18" fill="#1e3044" stroke="#496783" stroke-width="3"/>
   <rect x="540" y="65" width="219" height="216" rx="9" fill="#070e18"/>
   <g font-family="monospace">
-    <text x="553" y="100" fill="#65d9e3" font-size="18">USB LIVE</text>
-    <text x="553" y="134" fill="#f1f5fc" font-size="19">Claude</text>
-    <text x="553" y="164" fill="#70efaf" font-size="18">Working</text>
-    <text x="553" y="196" fill="#f1f5fc" font-size="13">Processing request</text>
-    <rect x="691" y="205" width="51" height="36" rx="5" fill="none" stroke="#70efaf"/>
-    <text x="701" y="229" fill="#70efaf" font-size="19">^_^</text>
-    <text x="553" y="261" fill="#a0acbe" font-size="12">1 working · 0 waiting</text>
+    <text x="553" y="100" fill="#f1f5fc" font-size="18">AGENTS</text>
+    <text x="553" y="134" fill="#ffaf86" font-size="14">01 Claude Code</text>
+    <text x="708" y="134" fill="#ffaf86" font-size="21">1</text>
+    <text x="553" y="160" fill="#9dadff" font-size="14">02 OpenAI Codex</text>
+    <text x="708" y="160" fill="#9dadff" font-size="21">1</text>
+    <path d="M553 179h192" stroke="#496783"/>
+    <text x="553" y="206" fill="#ffaf86" font-size="13">C01</text>
+    <text x="591" y="206" fill="#f1f5fc" font-size="13">Reading files</text>
+    <text x="553" y="234" fill="#9dadff" font-size="13">O02</text>
+    <text x="591" y="234" fill="#f1f5fc" font-size="13">Running tests</text>
+    <text x="553" y="261" fill="#a0acbe" font-size="12">2 agents</text>
   </g>
 </svg>

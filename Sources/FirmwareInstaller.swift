@@ -1,7 +1,27 @@
 import Foundation
 
+struct BoardProfile: Codable, Identifiable, Equatable, Sendable {
+    let id: String
+    let name: String
+    let width: Int
+    let height: Int
+    let fqbn: String
+    let buildFlags: String
+    let chip: String
+    let controller: String
+    let source: String
+
+    var dimensions: String { "\(width) × \(height)" }
+
+    static let supported: [BoardProfile] = {
+        guard let url = Bundle.main.url(forResource: "boards", withExtension: "json"),
+              let data = try? Data(contentsOf: url),
+              let profiles = try? JSONDecoder().decode([BoardProfile].self, from: data) else { return [] }
+        return profiles
+    }()
+}
+
 enum FirmwareInstaller {
-    private static let board = "esp32:esp32:esp32c6:CDCOnBoot=cdc"
 
     private static func run(_ cli: String, arguments: [String]) throws -> String? {
         let process = Process()
@@ -18,7 +38,7 @@ enum FirmwareInstaller {
         return lines.suffix(4).joined(separator: "\n")
     }
 
-    static func upload(port: String, isOriginalDevice: () -> Bool) -> String {
+    static func upload(port: String, board: BoardProfile, isOriginalDevice: () -> Bool) -> String {
         let paths = ["/opt/homebrew/bin/arduino-cli", "/usr/local/bin/arduino-cli"]
         guard let cli = paths.first(where: FileManager.default.isExecutableFile(atPath:)),
               let sketch = Bundle.main.resourceURL?.appendingPathComponent("AIScreen") else {
@@ -28,11 +48,15 @@ enum FirmwareInstaller {
         do {
             try FileManager.default.createDirectory(at: temporary, withIntermediateDirectories: false)
             defer { try? FileManager.default.removeItem(at: temporary) }
-            if let error = try run(cli, arguments: ["compile", "--fqbn", board, "--output-dir", temporary.path, sketch.path]) {
+            var compile = ["compile", "--fqbn", board.fqbn, "--output-dir", temporary.path]
+            if !board.buildFlags.isEmpty {
+                compile += ["--build-property", "compiler.cpp.extra_flags=\(board.buildFlags)"]
+            }
+            if let error = try run(cli, arguments: compile + [sketch.path]) {
                 return "Firmware build failed. " + error
             }
             guard isOriginalDevice() else { return "The selected device disconnected. Reconnect it and confirm again." }
-            if let error = try run(cli, arguments: ["upload", "--fqbn", board, "--port", port,
+            if let error = try run(cli, arguments: ["upload", "--fqbn", board.fqbn, "--port", port,
                                                     "--input-dir", temporary.path, sketch.path]) {
                 return "Firmware upload failed. " + error
             }

@@ -3,6 +3,7 @@ import SwiftUI
 struct StatusPanel: View {
     @ObservedObject var model: ScreenModel
     @State private var flashPort: USBDevice?
+    @State private var boardID = ""
     @Environment(\.colorScheme) private var scheme
 
     private var ink: Color { scheme == .dark ? Color(red: 0.98, green: 0.96, blue: 0.92) : Color(red: 0.15, green: 0.16, blue: 0.16) }
@@ -29,7 +30,7 @@ struct StatusPanel: View {
                 confirmation(port)
             } else if let port = model.suggestedPort {
                 Button {
-                    flashPort = port
+                    chooseFirmware(port)
                 } label: {
                     Label("Set up the connected ESP", systemImage: "arrow.down.circle")
                 }.buttonStyle(.borderless)
@@ -62,9 +63,10 @@ struct StatusPanel: View {
                 Text("USB display").font(.system(size: 17, weight: .semibold)).foregroundStyle(ink)
                 HStack(spacing: 6) {
                     Circle().fill(indicator).frame(width: 5, height: 5).accessibilityHidden(true)
-                    Text(connected ? "\(model.ports.count) connected" : model.candidates.isEmpty ? "No device connected" : "ESP detected")
+                    Text(connectionLabel)
                         .font(.system(size: 11, weight: .medium))
                         .foregroundStyle(indicator)
+                        .help(model.ports.compactMap { $0.role.profile?.name }.joined(separator: "\n"))
                 }
             }
             Spacer()
@@ -73,7 +75,7 @@ struct StatusPanel: View {
             } else if !model.candidates.isEmpty {
                 Menu {
                     ForEach(model.candidates) { port in
-                        Button("Install on \(port.name)") { flashPort = port }
+                        Button("Install on \(port.name)") { chooseFirmware(port) }
                     }
                 } label: {
                     Label("Firmware", systemImage: "arrow.down.to.line")
@@ -86,25 +88,39 @@ struct StatusPanel: View {
         }
     }
 
+    private var connectionLabel: String {
+        if model.ports.count == 1, let dimensions = model.ports.first?.role.dimensions {
+            return "\(dimensions) · Connected"
+        }
+        if connected { return "\(model.ports.count) connected" }
+        return model.candidates.isEmpty ? "No device connected" : "ESP detected"
+    }
+
+    private func chooseFirmware(_ device: USBDevice) {
+        boardID = model.detectedBoard(for: device)?.id ?? ""
+        flashPort = device
+    }
+
     private var displayControls: some View {
         VStack(alignment: .leading, spacing: 9) {
             HStack {
                 Text("Display mode").font(.subheadline.weight(.semibold)).foregroundStyle(ink)
                 Spacer()
-                Toggle("Mascot", isOn: $model.mascot)
+                Toggle("Carousel", isOn: $model.carouselEnabled)
                     .toggleStyle(.switch)
                     .controlSize(.mini)
                     .tint(accent)
             }
-            HStack(spacing: 4) {
-                ForEach(DisplayMode.allCases) { mode in
-                    let selected = model.mode == mode
+            let columns = min(4, model.selectableModes.count)
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 4), count: columns), spacing: 4) {
+                ForEach(model.selectableModes) { mode in
+                    let selected = model.currentMode == mode
                     Button {
                         model.mode = mode
                     } label: {
                         VStack(spacing: 6) {
                             Image(systemName: mode.icon).font(.system(size: 14, weight: .medium))
-                            Text(mode.rawValue).font(.system(size: 10, weight: .semibold))
+                            Text(mode.shortName).font(.system(size: 10, weight: .semibold))
                         }
                         .foregroundStyle(selected ? accent : subdued)
                         .frame(maxWidth: .infinity, minHeight: 47)
@@ -121,7 +137,52 @@ struct StatusPanel: View {
             .padding(3)
             .background(ink.opacity(0.055), in: RoundedRectangle(cornerRadius: 11))
 
-            if model.mode == .message {
+            if model.carouselEnabled {
+                HStack(spacing: 8) {
+                    Picker("Screens", selection: $model.carouselSource) {
+                        ForEach(CarouselSource.allCases) { source in
+                            Text(source.rawValue).tag(source)
+                        }
+                    }
+                    .pickerStyle(.segmented)
+                    .labelsHidden()
+                    .accessibilityLabel("Carousel screens")
+                    TextField("Seconds", value: Binding(get: { model.carouselSeconds }, set: model.setCarouselSeconds), format: .number)
+                        .textFieldStyle(.roundedBorder)
+                        .frame(width: 44)
+                    Text("s").foregroundStyle(subdued).accessibilityHidden(true)
+                    Stepper("Seconds per screen",
+                            value: Binding(get: { model.carouselSeconds }, set: model.setCarouselSeconds),
+                            in: ScreenRotation.intervalRange)
+                        .labelsHidden()
+                        .controlSize(.small)
+                }
+            }
+            DisclosureGroup("Screen setup", isExpanded: $model.showScreenSetup) {
+                VStack(alignment: .leading, spacing: 8) {
+                    LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 3),
+                              alignment: .leading, spacing: 7) {
+                        ForEach(DisplayMode.allCases) { screen in
+                            Toggle(screen.rawValue, isOn: Binding(
+                                get: { model.enabledScreens.contains(screen) },
+                                set: { model.setScreen(screen, enabled: $0) }
+                            ))
+                            .toggleStyle(VisibleCheckbox(color: subdued))
+                            .disabled(model.enabledScreens.contains(screen) && model.enabledScreens.count == 1)
+                        }
+                    }
+                    HStack(spacing: 16) {
+                        Toggle("Subagent counts", isOn: $model.showSubagents)
+                        Toggle("Animation", isOn: $model.mascot)
+                    }
+                    .toggleStyle(VisibleCheckbox(color: subdued))
+                }
+                .padding(.top, 8)
+            }
+            .font(.caption.weight(.medium))
+            .tint(accent)
+
+            if model.mode == .message && model.selectableModes.contains(.message) {
                 HStack(spacing: 8) {
                     TextField("Short note for the display", text: $model.message).onSubmit(model.showMessage)
                     Button("Send", action: model.showMessage)
@@ -154,18 +215,31 @@ struct StatusPanel: View {
     }
 
     private func confirmation(_ port: USBDevice) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
+        let detected = model.detectedBoard(for: port)
+        let selected = detected ?? BoardProfile.supported.first { $0.id == boardID }
+        return VStack(alignment: .leading, spacing: 8) {
             Text("Replace firmware?").font(.subheadline.weight(.semibold))
-            Text("Confirm that \(port.name) is a Waveshare ESP32-C6-LCD-1.3. Its current firmware will be overwritten.")
+            if let detected {
+                Text("\(detected.name) · \(detected.dimensions)").font(.caption.weight(.medium))
+            } else {
+                Picker("Board", selection: $boardID) {
+                    Text("Select the exact board model").tag("")
+                    ForEach(BoardProfile.supported) { board in
+                        Text("\(board.name) · \(board.dimensions)").tag(board.id)
+                    }
+                }
+            }
+            Text("The firmware on \(port.name) will be overwritten.")
                 .font(.caption).foregroundStyle(subdued)
             HStack {
                 Spacer()
                 Button("Cancel") { flashPort = nil }
                 Button("Replace", role: .destructive) {
+                    guard let selected else { return }
                     flashPort = nil
-                    model.flash(port)
+                    model.flash(port, board: selected)
                 }
-                .disabled(!model.candidates.contains(port) || model.flashing)
+                .disabled(selected == nil || !model.candidates.contains(port) || model.flashing)
             }
         }
         .padding(10)

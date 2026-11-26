@@ -1,12 +1,67 @@
 import Foundation
 import CryptoKit
 
-struct ScreenEvent: Codable {
+struct ScreenEvent: Codable, Sendable {
     let provider: String
     let id: String
     let state: String
     let detail: String
     let date: Date
+    var parentID: String? = nil
+}
+
+enum AgentCaption: String, CaseIterable {
+    case thinking = "Thinking"
+    case starting = "Starting"
+    case reading = "Reading files"
+    case editing = "Editing code"
+    case searching = "Searching code"
+    case testing = "Running tests"
+    case building = "Building project"
+    case versionControl = "Checking Git"
+    case running = "Running command"
+    case researching = "Searching web"
+    case fetching = "Reading web page"
+    case delegating = "Delegating work"
+    case waiting = "Waiting for tool"
+    case planning = "Planning work"
+    case reviewing = "Reviewing results"
+    case tool = "Using a tool"
+
+    static func action(tool: String, input: [String: Any] = [:]) -> AgentCaption {
+        switch tool.lowercased() {
+        case "read", "read_file", "view_image": return .reading
+        case "edit", "multiedit", "notebookedit", "write", "write_file", "apply_patch": return .editing
+        case "glob", "grep", "search": return .searching
+        case "websearch", "web_search", "web__run": return .researching
+        case "webfetch", "web_fetch": return .fetching
+        case "agent", "task", "spawn_agent", "delegate_task", "multi_agent_v1": return .delegating
+        case "wait_agent", "write_stdin", "taskoutput", "task_output": return .waiting
+        case "todowrite", "update_plan", "exitplanmode", "enterplanmode": return .planning
+        case "bash", "exec_command", "shell", "shell_command":
+            let command = (input["command"] as? String) ?? (input["cmd"] as? String) ?? ""
+            return shell(command)
+        default: return tool.isEmpty ? .thinking : .tool
+        }
+    }
+
+    private static func shell(_ command: String) -> AgentCaption {
+        let words = command.prefix(200).split(whereSeparator: \.isWhitespace).prefix(3).map(String.init)
+        guard let executable = words.first else { return .running }
+        if executable == "git" { return .versionControl }
+        if ["cat", "head", "tail", "sed"].contains(executable) { return .reading }
+        if ["rg", "grep", "find", "ls", "fd"].contains(executable) { return .searching }
+        if ["pytest", "vitest", "jest", "xctest"].contains(executable) { return .testing }
+        if executable == "xcodebuild" {
+            return command.split(whereSeparator: \.isWhitespace).contains("test") ? .testing : .building
+        }
+        if ["make", "ninja", "swiftc"].contains(executable) { return .building }
+        if ["swift", "cargo", "go", "npm", "pnpm", "yarn", "uv", "bun"].contains(executable) {
+            if words.dropFirst().contains("test") || words.dropFirst().contains("pytest") { return .testing }
+            if words.dropFirst().contains("build") { return .building }
+        }
+        return .running
+    }
 }
 
 enum EventInbox {
@@ -38,6 +93,10 @@ enum EventInbox {
 
     static func receive(_ arguments: [String]) {
         guard arguments.count >= 2 else { return }
+        if arguments[1] == "--agent-event", arguments.count == 2 {
+            receiveAgentEvent()
+            return
+        }
         if arguments[1] == "--message", arguments.count == 3 {
             try? write(ScreenEvent(provider: "Local", id: "message", state: "message",
                                    detail: String(arguments[2].prefix(104)), date: Date()))
@@ -54,11 +113,16 @@ enum EventInbox {
         var detail = ""
         switch event {
         case "SessionStart", "Interrupt": state = "idle"
-        case "UserPromptSubmit", "PostToolUse", "PostToolUseFailure", "SubagentStart": state = "work"
+        case "UserPromptSubmit", "SubagentStart":
+            state = "work"
+            detail = AgentCaption.thinking.rawValue
+        case "PostToolUse", "PostToolUseFailure":
+            state = "work"
+            detail = AgentCaption.reviewing.rawValue
         case "PreToolUse":
             state = ["AskUserQuestion", "request_user_input"].contains(tool) ? "question" : "work"
             if state == "work" {
-                detail = String(tool.filter { $0.isASCII && ($0.isLetter || $0.isNumber || "_-".contains($0)) }.prefix(28))
+                detail = AgentCaption.action(tool: tool, input: json["tool_input"] as? [String: Any] ?? [:]).rawValue
             }
         case "PermissionRequest":
             state = ["AskUserQuestion", "request_user_input"].contains(tool) ? "question" : "approval"
@@ -71,11 +135,30 @@ enum EventInbox {
         }
         let agent = (json["agent_id"] as? String).flatMap { $0.isEmpty ? nil : $0 }
         if (event == "SubagentStart" || event == "SubagentStop") && agent == nil { return }
-        var identity = "\(arguments[2]):\(session)"
-        if let agent { identity += ":agent:\(agent)" }
-        let digest = SHA256.hash(data: Data(identity.utf8))
-        let id = digest.map { String(format: "%02x", $0) }.joined()
-        try? write(ScreenEvent(provider: arguments[2], id: id, state: state, detail: detail, date: Date()))
+        let parent = "\(arguments[2]):\(session)"
+        let id = hash(agent.map { parent + ":agent:" + $0 } ?? parent)
+        try? write(ScreenEvent(provider: arguments[2], id: id, state: state, detail: detail, date: Date(),
+                               parentID: agent == nil ? nil : hash(parent)))
+    }
+
+    private static func receiveAgentEvent() {
+        guard let data = readInput(), data.count <= 8192,
+              let json = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
+              let name = json["provider"] as? String,
+              let provider = AgentProvider(name: name),
+              let sourceID = json["id"] as? String, !sourceID.isEmpty, sourceID.utf8.count <= 256,
+              let state = json["state"] as? String,
+              ["idle", "work", "approval", "question", "attention", "done", "ended"].contains(state) else { return }
+        let parent = (json["parent_id"] as? String).flatMap {
+            $0.isEmpty || $0.utf8.count > 256 || $0 == sourceID ? nil : hash("\(provider.rawValue):\($0)")
+        }
+        let caption = (json["caption"] as? String).flatMap(AgentCaption.init(rawValue:)) ?? .thinking
+        try? write(ScreenEvent(provider: provider.rawValue, id: hash("\(provider.rawValue):\(sourceID)"),
+                               state: state, detail: state == "work" ? caption.rawValue : "", date: Date(), parentID: parent))
+    }
+
+    static func hash(_ value: String) -> String {
+        SHA256.hash(data: Data(value.utf8)).map { String(format: "%02x", $0) }.joined()
     }
 
     private static func readInput() -> Data? {

@@ -1,0 +1,112 @@
+[
+  {
+    "id": "waveshare-esp32-c6-lcd-1-3",
+    "name": "Waveshare ESP32-C6-LCD-1.3",
+    "width": 240,
+    "height": 240,
+    "fqbn": "esp32:esp32:esp32c6:CDCOnBoot=cdc",
+    "buildFlags": "-DAI_SCREEN_BOARD=0",
+    "chip": "ESP32-C6FH4",
+    "controller": "ST7789",
+    "source": "https://docs.waveshare.com/ESP32-C6-LCD-1.3"
+  },
+  {
+    "id": "waveshare-esp32-c6-lcd-1-47",
+    "name": "Waveshare ESP32-C6-LCD-1.47",
+    "width": 172,
+    "height": 320,
+    "fqbn": "esp32:esp32:esp32c6:CDCOnBoot=cdc",
+    "buildFlags": "-DAI_SCREEN_BOARD=1",
+    "chip": "ESP32-C6FH4",
+    "controller": "ST7789",
+    "source": "https://docs.waveshare.com/ESP32-C6-LCD-1.47"
+  },
+  {
+    "id": "waveshare-esp32-c6-lcd-1-54",
+    "name": "Waveshare ESP32-C6-LCD-1.54",
+    "width": 240,
+    "height": 240,
+    "fqbn": "esp32:esp32:esp32c6:CDCOnBoot=cdc,FlashSize=16M",
+    "buildFlags": "-DAI_SCREEN_BOARD=2",
+    "chip": "ESP32-C6",
+    "controller": "ST7789",
+    "source": "https://docs.waveshare.com/ESP32-C6-Touch-LCD-1.54"
+  },
+  {
+    "id": "waveshare-esp32-c6-touch-lcd-1-54",
+    "name": "Waveshare ESP32-C6-Touch-LCD-1.54",
+    "width": 240,
+    "height": 240,
+    "fqbn": "esp32:esp32:esp32c6:CDCOnBoot=cdc,FlashSize=16M",
+    "buildFlags": "-DAI_SCREEN_BOARD=3",
+    "chip": "ESP32-C6",
+    "controller": "ST7789",
+    "source": "https://docs.waveshare.com/ESP32-C6-Touch-LCD-1.54"
+  },
+  {
+    "id": "waveshare-esp32-s3-lcd-1-47",
+    "name": "Waveshare ESP32-S3-LCD-1.47",
+    "width": 172,
+    "height": 320,
+    "fqbn": "esp32:esp32:esp32s3:CDCOnBoot=cdc,USBMode=hwcdc,FlashSize=16M",
+    "buildFlags": "-DAI_SCREEN_BOARD=4",
+    "chip": "ESP32-S3R8",
+    "controller": "ST7789",
+    "source": "https://www.waveshare.com/wiki/ESP32-S3-LCD-1.47"
+  },
+  {
+    "id": "waveshare-esp32-s3-lcd-1-47b",
+    "name": "Waveshare ESP32-S3-LCD-1.47B",
+    "width": 172,
+    "height": 320,
+    "fqbn": "esp32:esp32:esp32s3:CDCOnBoot=cdc,USBMode=hwcdc,FlashSize=16M",
+    "buildFlags": "-DAI_SCREEN_BOARD=5",
+    "chip": "ESP32-S3R8",
+    "controller": "ST7789",
+    "source": "https://docs.waveshare.com/ESP32-S3-LCD-1.47B"
+  },
+  {
+    "id": "waveshare-esp32-s3-lcd-1-69-v1",
+    "name": "Waveshare ESP32-S3-LCD-1.69 V1",
+    "width": 240,
+    "height": 280,
+    "fqbn": "esp32:esp32:esp32s3:CDCOnBoot=cdc,USBMode=hwcdc,FlashSize=16M",
+    "buildFlags": "-DAI_SCREEN_BOARD=6",
+    "chip": "ESP32-S3R8",
+    "controller": "ST7789V2",
+    "source": "https://docs.waveshare.com/ESP32-S3-LCD-1.69"
+  },
+  {
+    "id": "waveshare-esp32-s3-touch-lcd-1-69",
+    "name": "Waveshare ESP32-S3-Touch-LCD-1.69",
+    "width": 240,
+    "height": 280,
+    "fqbn": "esp32:esp32:esp32s3:CDCOnBoot=cdc,USBMode=hwcdc,FlashSize=16M",
+    "buildFlags": "-DAI_SCREEN_BOARD=7",
+    "chip": "ESP32-S3R8",
+    "controller": "ST7789V2",
+    "source": "https://docs.waveshare.com/ESP32-S3-Touch-LCD-1.69"
+  },
+  {
+    "id": "esp32-s3-devkitc-waveshare-1-14",
+    "name": "ESP32-S3-DevKitC-1 + Waveshare 1.14-inch LCD Module",
+    "width": 240,
+    "height": 135,
+    "fqbn": "esp32:esp32:esp32s3:CDCOnBoot=cdc,USBMode=hwcdc",
+    "buildFlags": "-DAI_SCREEN_BOARD=8",
+    "chip": "ESP32-S3",
+    "controller": "ST7789VW",
+    "source": "https://www.waveshare.com/wiki/1.14inch_LCD_Module"
+  },
+  {
+    "id": "esp32-s3-devkitc-waveshare-2-0",
+    "name": "ESP32-S3-DevKitC-1 + Waveshare 2-inch LCD Module",
+    "width": 320,
+    "height": 240,
+    "fqbn": "esp32:esp32:esp32s3:CDCOnBoot=cdc,USBMode=hwcdc",
+    "buildFlags": "-DAI_SCREEN_BOARD=9",
+    "chip": "ESP32-S3",
+    "controller": "ST7789VW",
+    "source": "https://www.waveshare.com/wiki/2inch_LCD_Module"
+  }
+]

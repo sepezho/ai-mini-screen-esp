@@ -31,6 +31,7 @@ inline void delay(int) {}
 constexpr int OUTPUT = 1, HIGH = 1, FSPI = 0;
 inline void pinMode(int, int) {}
 inline void digitalWrite(int, int) {}
+inline void analogWrite(int, int) {}
 
 struct TestSerial {
   std::deque<char> bytes;

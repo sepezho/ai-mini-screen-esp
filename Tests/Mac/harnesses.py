@@ -96,8 +96,8 @@ def main():
         build_env = {"HOME": os.environ["HOME"], "PATH": os.environ["PATH"]}
         checked(["xcrun", "swiftc", "-DAISCREEN_TEST", "-parse-as-library",
                  *[str(source / "Sources" / (name + ".swift")) for name in
-                    ("Events", "SessionDisplay", "Frame", "Serial", "FirmwareInstaller")],
-                 str(source / "Tests/Mac/Integration.swift"), "-o", binary], build_env, root)
+                    ("Events", "SessionDisplay", "Frame", "Serial", "FirmwareInstaller", "T3Status", "UsageReader")],
+                 str(source / "Tests/Mac/Integration.swift"), str(source / "Tests/Mac/UsageFixtures.swift"), "-o", binary], build_env, root)
         checked([binary, "configure"], environment, root)
         base = f"http://127.0.0.1:{server.server_port}"
         (root / "codex/config.toml").write_text(f'''
@@ -123,8 +123,8 @@ wire_api = "responses"
                 states = {event["state"] for event in events if event["provider"] == provider}
                 assert {"work", "done"} <= states, (provider, sorted(states))
                 details = {event["detail"] for event in events if event["provider"] == provider}
-                assert details & ({"shell_command", "exec_command", "shell", "Bash"} if provider == "Codex" else {"Bash"}), (provider, details)
-                assert all("fixture-ok" not in event["detail"] and "fixture-tool-ok" not in event["detail"] for event in events)
+                assert {"Thinking", "Running command", "Reviewing results"} <= details, (provider, details)
+                assert all(event["detail"] in {"", "Thinking", "Running command", "Reviewing results"} for event in events)
                 print(f"PASS {provider} real CLI hooks against localhost model (prompt → tool → completion)")
         finally:
             server.shutdown()

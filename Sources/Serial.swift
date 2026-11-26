@@ -9,12 +9,58 @@ struct USBDevice: Identifiable, Hashable, Sendable {
     var name: String { URL(fileURLWithPath: path).lastPathComponent }
 }
 
+struct DisplayConnection: Equatable, Sendable {
+    let device: USBDevice
+    let role: DisplayRole
+}
+
+enum DisplayRole: Equatable, Sendable {
+    case dashUni
+    case legacy
+    case roster
+    case current(boardID: String, width: Int, height: Int)
+
+    init?(line: String) {
+        switch line {
+        case "ROLE=uni": self = .dashUni
+        case "ROLE=aiscreen": self = .legacy
+        case "ROLE=aiscreen2": self = .roster
+        default:
+            let fields = line.split(separator: "|", omittingEmptySubsequences: false)
+            guard fields.count == 4, fields[0] == "ROLE=aiscreen3", !fields[1].isEmpty,
+                  fields[1].count <= 64, fields[1].allSatisfy({ $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "-") }),
+                  let width = Int(fields[2]), let height = Int(fields[3]),
+                  (32...1024).contains(width), (32...1024).contains(height) else { return nil }
+            self = .current(boardID: String(fields[1]), width: width, height: height)
+        }
+    }
+
+    var profile: BoardProfile? {
+        guard case let .current(id, width, height) = self else { return nil }
+        return BoardProfile.supported.first { $0.id == id && $0.width == width && $0.height == height }
+    }
+
+    var dimensions: String? {
+        guard case let .current(_, width, height) = self else { return nil }
+        return "\(width) × \(height)"
+    }
+
+    func packet(for frame: ScreenFrame) -> String {
+        switch self {
+        case .current: frame.event
+        case .roster: frame.rosterEventV2
+        case .legacy: frame.legacyEvent
+        case .dashUni: frame.serial
+        }
+    }
+}
+
 final class SerialScreens: @unchecked Sendable {
     private struct Connection {
         let fd: Int32
         let opened: Date
         var received = ""
-        var role: String?
+        var role: DisplayRole?
     }
     private let queue = DispatchQueue(label: "ai.screen.serial", qos: .utility)
     private var connections: [String: Connection] = [:]
@@ -22,7 +68,7 @@ final class SerialScreens: @unchecked Sendable {
 
     private var flashing: String?
 
-    func flash(device: USBDevice, completion: @escaping @Sendable (String) -> Void) {
+    func flash(device: USBDevice, board: BoardProfile, completion: @escaping @Sendable (String) -> Void) {
         queue.async {
             let port = device.path
             guard self.flashing == nil, Self.devices()[port] == device else {
@@ -32,7 +78,7 @@ final class SerialScreens: @unchecked Sendable {
             self.flashing = port
             if let connection = self.connections.removeValue(forKey: port) { close(connection.fd) }
             DispatchQueue.global(qos: .userInitiated).async {
-                let result = FirmwareInstaller.upload(port: port) {
+                let result = FirmwareInstaller.upload(port: port, board: board) {
                     Self.devices()[port] == device
                 }
                 self.queue.async {
@@ -71,6 +117,7 @@ final class SerialScreens: @unchecked Sendable {
         guard ioctl(fd, TIOCEXCL) == 0, tcgetattr(fd, &settings) == 0 else { close(fd); return nil }
         cfmakeraw(&settings)
         settings.c_cflag |= tcflag_t(CLOCAL | CREAD)
+        settings.c_cflag &= ~tcflag_t(HUPCL)
         cfsetspeed(&settings, speed_t(B115200))
         guard tcsetattr(fd, TCSANOW, &settings) == 0 else { close(fd); return nil }
         var signals = Int32(TIOCM_DTR | TIOCM_RTS)
@@ -97,7 +144,7 @@ final class SerialScreens: @unchecked Sendable {
         }
     }
 
-    func update(frame: ScreenFrame, report: @escaping @Sendable ([String], [USBDevice], [USBDevice]) -> Void) {
+    func update(frame: ScreenFrame, report: @escaping @Sendable ([DisplayConnection], [USBDevice], [USBDevice]) -> Void) {
         queue.async {
             let devices = Self.devices()
             let present = Set(devices.keys).subtracting(self.flashing.map { [$0] } ?? [])
@@ -110,7 +157,7 @@ final class SerialScreens: @unchecked Sendable {
                 if let connection = self.connect(path) { self.connections[path] = connection }
                 else { self.retryAfter[path] = now.addingTimeInterval(5) }
             }
-            var ready: [String] = []
+            var ready: [DisplayConnection] = []
             var unrecognized: [USBDevice] = []
             for (path, var connection) in self.connections {
                 var buffer = [UInt8](repeating: 0, count: 1024)
@@ -120,21 +167,16 @@ final class SerialScreens: @unchecked Sendable {
                     while let end = connection.received.firstIndex(where: \.isNewline) {
                         let line = connection.received[..<end].trimmingCharacters(in: .whitespacesAndNewlines)
                         connection.received.removeSubrange(...end)
-                        if ["ROLE=uni", "ROLE=aiscreen"].contains(line) { connection.role = line }
+                        if let role = DisplayRole(line: line) { connection.role = role }
                     }
                     if connection.received.count > 2048 { connection.received = "" }
                 }
                 let alive = length > 0 || (length < 0 && (errno == EAGAIN || errno == EINTR))
-                let payload: String
-                switch connection.role {
-                case "ROLE=aiscreen": payload = frame.event
-                case "ROLE=uni": payload = frame.serial
-                default: payload = "WHOAMI\n"
-                }
+                let payload = connection.role?.packet(for: frame) ?? "\nWHOAMI\n"
                 if alive && (connection.role != nil || now.timeIntervalSince(connection.opened) < 4)
                     && self.send(payload, to: connection.fd) {
                     self.connections[path] = connection
-                    if connection.role != nil { ready.append(path) }
+                    if let role = connection.role, let device = devices[path] { ready.append(DisplayConnection(device: device, role: role)) }
                 } else {
                     close(connection.fd)
                     self.connections.removeValue(forKey: path)
@@ -142,7 +184,7 @@ final class SerialScreens: @unchecked Sendable {
                     if alive && connection.role == nil, let device = devices[path] { unrecognized.append(device) }
                 }
             }
-            report(ready.sorted(), devices.values.sorted { $0.path < $1.path }, unrecognized.sorted { $0.path < $1.path })
+            report(ready.sorted { $0.device.path < $1.device.path }, devices.values.sorted { $0.path < $1.path }, unrecognized.sorted { $0.path < $1.path })
         }
     }
 }

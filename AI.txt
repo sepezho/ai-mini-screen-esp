@@ -1,0 +1,345 @@
+AI SCREEN
+=========
+
+AI Screen is a local macOS menu bar app and ESP32 firmware for showing Claude
+Code and OpenAI Codex activity on small USB displays. The Mac processes hook
+events and supported local runtime metadata, then sends compact state packets
+over native USB serial. The ESP renders
+the dashboard, provider artwork, and animation for its own panel. README.md
+contains the complete support and verification table. Firmware/boards.json is
+the source of truth for selectable board profiles.
+
+QUICK START
+-----------
+
+1. On macOS 14 or later, install Xcode or its Command Line Tools and run
+   ./build.sh at the repo root. The universal, ad-hoc-signed bundle is built at
+   dist/AI Screen.app. Move it to Applications and launch it. The menu bar
+   display icon opens the control panel.
+2. Connect a supported board's native ESP USB port with a data cable. Close
+   serial monitors before connecting to AI Screen. For an unprepared board,
+   choose Firmware, pick the USB port, and select the exact printed model.
+   Firmware replacement is destructive to the existing firmware on that board.
+3. In Agent hooks, enable Claude Code and/or Codex CLI. Restart those CLIs.
+   Review and trust the Codex hooks in /hooks when the CLI requires it.
+4. Start a session. Select Activity to see the roster, or use the display
+   controls to configure a carousel. Open at login is optional.
+
+A local command can set the Message view. Use the actual installation path if
+the app lives somewhere else.
+
+    '/Applications/AI Screen.app/Contents/MacOS/AIScreen' --message 'Build finished.'
+
+HARDWARE AND DISCOVERY
+----------------------
+
+Original hardware is the Waveshare ESP32-C6-LCD-1.3, with an ESP32-C6FH4,
+4 MB flash, and a 240 x 240 IPS LCD driven by ST7789V2. Pin mapping and the
+panel's electrical requirements belong to the firmware profile. The full
+model, chip, controller, logical width/height, Arduino FQBN, compile flags,
+and manufacturer source for each supported model are in Firmware/boards.json.
+All ten profiles compile. The renderer fixtures cover their five logical
+geometries. Physical USB testing covers the original integrated C6 LCD.
+
+macOS enumerates native Espressif USB serial devices under /dev/cu.usbmodem*.
+Each supported device answers a WHOAMI probe at 115200 baud. A current device
+returns its compiled board ID and logical panel width and height. The firmware
+profile supplies the driver, rotation and layout dimensions, so each display
+can render the same view on its own panel. The firmware upload menu uses the
+device's reported profile when available. Before first installation, select
+the exact board manually. USB enumeration identifies the Espressif interface,
+and the selected profile supplies the LCD wiring and dimensions.
+
+Use the exact manufacturer model from the manifest. A similar diagonal or a
+shared display-controller family can still have different wiring, offsets,
+rotation, and backlight requirements. Native USB is required for discovery.
+
+SUPPORTED PROFILES
+------------------
+
+  Waveshare ESP32-C6-LCD-1.3
+    ESP32-C6FH4 / ST7789 / 240 x 240
+    Profile waveshare-esp32-c6-lcd-1-3
+  Waveshare ESP32-C6-LCD-1.47
+    ESP32-C6FH4 / ST7789 / 172 x 320
+    Profile waveshare-esp32-c6-lcd-1-47
+  Waveshare ESP32-C6-LCD-1.54
+    ESP32-C6 / ST7789 / 240 x 240
+    Profile waveshare-esp32-c6-lcd-1-54
+  Waveshare ESP32-C6-Touch-LCD-1.54
+    ESP32-C6 / ST7789 / 240 x 240
+    Profile waveshare-esp32-c6-touch-lcd-1-54
+  Waveshare ESP32-S3-LCD-1.47
+    ESP32-S3R8 / ST7789 / 172 x 320
+    Profile waveshare-esp32-s3-lcd-1-47
+  Waveshare ESP32-S3-LCD-1.47B
+    ESP32-S3R8 / ST7789 / 172 x 320
+    Profile waveshare-esp32-s3-lcd-1-47b
+  Waveshare ESP32-S3-LCD-1.69 V1
+    ESP32-S3R8 / ST7789V2 / 240 x 280
+    Profile waveshare-esp32-s3-lcd-1-69-v1
+  Waveshare ESP32-S3-Touch-LCD-1.69
+    ESP32-S3R8 / ST7789V2 / 240 x 280
+    Profile waveshare-esp32-s3-touch-lcd-1-69
+  ESP32-S3-DevKitC-1 + Waveshare 1.14-inch LCD Module
+    ESP32-S3 / ST7789VW / 240 x 135
+    Profile esp32-s3-devkitc-waveshare-1-14
+  ESP32-S3-DevKitC-1 + Waveshare 2-inch LCD Module
+    ESP32-S3 / ST7789VW / 320 x 240
+    Profile esp32-s3-devkitc-waveshare-2-0
+
+The S3-LCD-1.69 non-touch entry applies to the V1 revision. The two
+DevKitC-1 entries use the native ESP32-S3 USB port and the external LCD
+wiring in README.md. Both wire VCC to 3V3 and share ground. CLK is GPIO6,
+DIN GPIO7, CS GPIO5, DC GPIO4, RST GPIO8, and BL GPIO15. The manifest
+contains the source link and exact compiler options for each record.
+
+FIRMWARE BUILD AND UPLOAD
+-------------------------
+
+The menu bar installer uses Arduino CLI, Espressif's Arduino ESP32 core 3.3.x,
+and Adafruit's GFX and ST7735/ST7789 libraries. Install these with the
+commands in README.md. The app builds the selected profile and uploads it
+to the selected port.
+
+For the terminal, take fqbn and buildFlags from the matching JSON record.
+Compile Firmware/AIScreen, specifying the profile's compiler definition. Use
+an explicit output directory and pass the exact device path to the uploader.
+The command sequence below targets the original ESP32-C6-LCD-1.3.
+
+    FQBN='esp32:esp32:esp32c6:CDCOnBoot=cdc'
+    FLAGS='-DAI_SCREEN_BOARD=0'
+    PORT='/dev/cu.usbmodem1234'
+    OUT="$(mktemp -d)"
+    arduino-cli compile --fqbn "$FQBN" \
+      --build-property "compiler.cpp.extra_flags=$FLAGS" \
+      --output-dir "$OUT" Firmware/AIScreen
+    arduino-cli upload --fqbn "$FQBN" --port "$PORT" \
+      --input-dir "$OUT" Firmware/AIScreen
+
+Check the USB path and printed model before upload. The CLI auto-reset path
+varies by board. When discovery succeeds after reboot, the firmware's standby
+view gives way to the current dashboard.
+
+SCREENS, COUNTS, AND CAROUSEL
+----------------------------
+
+Activity shows the Claude Code and Codex totals and a paged roster. Each row
+has a provider, a display-local agent number, and an English caption such as
+Reading files or Running tests. Waiting agents take priority in ordering,
+followed by working and idle agents. Compact is a text-first roster preset.
+Counts shows totals without the roster. Limits shows remaining percentages
+for observed provider quota windows. Token usage summarizes recent local
+token records by model. Clock shows the Mac's local time. Message displays a short note entered in
+the app or through --message. The LCD uses ASCII text, and note input is
+limited to 104 characters.
+
+The total for each provider includes live parent and child sessions. The
+smaller gray subagent number is the child-session subtotal. SubagentStart
+creates a child identity linked to its parent. SubagentStop removes it, and
+SessionEnd removes the root and its children. AI Screen counts sessions
+observed through hooks. Those left without events expire after 15 minutes.
+The idle display reflects the hook activity the app has observed.
+
+Use the Screen setup checkboxes to choose available fixed views and the
+Selected carousel set. At least one screen remains enabled. A fixed selection
+keeps one screen visible unless an approval or completion temporarily takes
+over Clock or Message. A new note can switch to Message in fixed mode when
+that screen is enabled.
+
+With Carousel enabled, All screens uses every built-in view, and Selected
+rotates the checked views in display order. Set the dwell from 3 to 300
+seconds. Selecting a view while the carousel runs restarts the dwell on that
+view. Alerts stay in the Activity roster during carousel playback. Roster
+pagination operates independently and accommodates more agents than fit at
+once. Subagent counts toggles the gray subtotal. Animation controls provider
+artwork. The layouts and art are built into the firmware.
+
+INTEGRATION AND PRIVACY
+-----------------------
+
+The app listens to supported lifecycle events through local CLI hooks. Each
+hook calls the executable with --hook Claude or --hook Codex and passes the
+tool's event JSON on stdin. EventInbox normalizes session start, prompt, tool,
+approval, stop, interrupt and subagent events. It hashes provider-scoped
+session and child identities and derives a short, fixed activity caption.
+The hook writes only normalized state, hashes, provider, fixed caption and
+timestamp to ~/Library/Application Support/AI Screen/Inbox.
+
+The app drains the inbox and keeps the current state in memory. UserDefaults
+stores display preferences. The hook reads transient tool input only to infer
+a fixed caption. Tool input, arguments, prompts, model responses, raw session
+IDs, account credentials and file paths stay outside the event records and
+USB packets. A deliberate local note is an exception for note text, which is
+displayed on the connected screen. No authentication is required for the app
+or firmware.
+
+Claude hook installation uses settings.json under CLAUDE_CONFIG_DIR or
+~/.claude. Codex uses hooks.json under CODEX_HOME or ~/.codex. Use the same
+profile for hook installation and the CLI session. Hook commands contain the
+application path. Reinstall the hooks if that path changes. Use Remove in the
+panel to undo installation before deleting the app. Claude Code and Codex
+are the two provider families. AI Screen also detects supported T3 Code
+activity from ~/.t3/userdata/statev2.sqlite in read-only mode while T3 Code
+is running. Set AISCREEN_T3_STATE to the local SQLite path for a nondefault or
+headless instance. Runtime metadata identifies active runs and children and
+attributes each to its actual provider. Queries omit titles and prompts. When a native provider ID matches
+a T3 record, the app merges its representation with the T3 activity.
+
+LIMITS AND TOKEN USAGE
+----------------------
+
+Limits shows provider-reported remaining percentages from fresh local
+records. Codex rate-limit records come from JSONL files in CODEX_HOME/sessions
+or ~/.codex/sessions. An optional local subscriber feed at
+~/work/agent-export/serve/subscriber-quotas.json supplies Claude and Fable
+windows when available. It can also supply Codex-attributed observations.
+Set AISCREEN_QUOTAS_FILE to use a different local snapshot file. The reader
+validates freshness and expiry and chooses the latest available observation
+per window. The screen shows No data yet when the local sources have none.
+
+Token usage samples recent Codex session JSONL files and Claude JSONL files
+under CLAUDE_CONFIG_DIR/projects or ~/.claude/projects. It checks up to 24
+recent logs per provider and up to 384 KiB per log, within a 14-day age
+window. Codex usage is calculated from reported cumulative token deltas.
+Claude usage totals come from message metadata and include reported input,
+cache and output counts. The screen summarizes observed tokens and the
+leading normalized model labels. These totals describe the bounded local
+sample. Usage polling runs at most once every 30 seconds while an active
+view or carousel needs the metrics. Test feeds and logs with synthetic
+fixtures.
+
+Provider documentation for allowances and window policies
+
+    Claude
+    https://support.claude.com/en/articles/11647753-how-do-usage-and-length-limits-work
+    Codex
+    https://help.openai.com/en/articles/20001516-managing-usage-with-gpt-6-astra-in-work-and-codex
+
+Use synthetic descriptions and IDs in tests and screenshots. Keep build
+output, user settings, socket and serial traces, hook inboxes and credentials
+out of commits. .gitignore allowlists known source, test fixtures and docs.
+
+NORMALIZED LOCAL AGENT EVENTS
+-----------------------------
+
+Local tools can update status without a provider-specific hook. Invoke the
+app executable with --agent-event and send one JSON object on stdin. An
+example for a child agent follows.
+
+    printf '%s\n' '{"provider":"OpenAI","id":"child-42","parent_id":"parent-7","state":"work","caption":"Running tests"}' |
+      '/Applications/AI Screen.app/Contents/MacOS/AIScreen' --agent-event
+
+provider accepts Claude, Claude Code, Anthropic, Codex, OpenAI, or OpenAI
+Codex. id is a stable opaque caller-supplied agent key. parent_id is optional
+and uses the same caller-supplied key as the parent's id. These keys are
+hashed and scoped to the provider. Reuse the id for future events and send
+ended when the agent leaves.
+
+state accepts idle, work, approval, question, attention, done, or ended.
+caption is optional and accepts a fixed English label from AgentCaption in
+Sources/Events.swift.
+Examples are Thinking, Editing code, and Running tests. Unknown captions use
+Thinking. This interface represents status updates and subagent relationships.
+Use --message for intentionally displayed note text.
+
+TROUBLESHOOTING
+---------------
+
+- If a USB board is missing, check the data cable and native ESP USB port,
+  then close any serial monitor using that port.
+- If a board stays in standby, confirm its profile and reconnect it. Current
+  firmware identifies itself over WHOAMI before it receives display data.
+- If Activity is empty, start a supported session after enabling its hooks
+  and restarting the CLI. Check that the CLI uses the configured profile.
+- If Limits or Token usage shows No data yet, inspect the local source paths
+  and freshness. A model or window appears when the available local records
+  provide enough information.
+
+SOURCE MAP
+----------
+
+- Sources/App.swift manages app lifecycle, preferences and transmission.
+  Sources/StatusController.swift and Sources/StatusPanel.swift implement the
+  menu bar popover, display controls, firmware selection and hook setup.
+- Sources/Events.swift handles hook ingestion, fixed activity classification,
+  atomic hook config changes and the local event inbox.
+  Sources/SessionDisplay.swift reduces events to timed views and agent rows.
+  Sources/T3Status.swift reads active T3 runs and children from SQLite.
+  Sources/UsageReader.swift reads local token and quota observations.
+- Sources/Frame.swift serializes the selected view and its bounded fields.
+  Sources/Serial.swift enumerates ports, probes devices and selects the
+  matching protocol. Sources/FirmwareInstaller.swift builds and uploads
+  the selected profile using Arduino CLI.
+- Firmware/boards.json defines selectable hardware. Firmware/AIScreen has
+  the sketch, BoardProfile.h for LCD pinout and orientation, the protocol
+  decoder, the renderer, and provider art.
+- build.sh builds both macOS architectures, merges them into a universal
+  executable, bundles the firmware sources and profiles, and ad-hoc signs
+  the app. Tests/Mac and Tests/Firmware contain host and renderer checks.
+
+USB PROTOCOL
+------------
+
+Use 115200 baud. The host sends WHOAMI and a newline. Firmware replies with
+a newline-terminated identification line.
+
+    ROLE=aiscreen3|<board-id>|<width>|<height>
+
+The board ID must match the manifest. Width and height describe the panel's
+logical display area. An AI3 state update is one ASCII line.
+
+    AI3|tone|mascot|title|status|detail|footer|claudeTotal|codexTotal|page|pages|claudeSubs|codexSubs|showSubs|C01:Reading files|O02:Running tests
+
+The tone reflects idle, attention, or work. The mascot and showSubs fields use
+0 or 1. Totals count active observed sessions for each provider, and Subs
+counts children included in that total. Page and pages are one-based.
+The Compact preset uses Compact roster in the AI3 title field. Limits and
+Token usage place up to five display lines separated by ~ in detail. AI3
+allows up to 180 characters for detail, and legacy frames use up to 104.
+Optional row fields use C for Claude and O for Codex, a display-local number,
+a colon, and a bounded caption. The frame builder substitutes invalid field
+characters and bounds field lengths before transmission. Keep tests for
+payload size, empty notes, and extra or malformed fields.
+
+The host translates frames for ROLE=aiscreen2 (AI2), ROLE=aiscreen (AI1),
+and ROLE=uni (DashUni). AI2 carries the roster and provider totals. AI1 carries
+a compact summary. DashUni receives drawing instructions. Upgrade supported
+boards to AI3 for the board geometry and gray subagent indicators.
+
+EXTENDING AND VERIFYING
+-----------------------
+
+To add a display mode, update the display mode enum and menu bar controls,
+then add a frame source in SessionDisplay. Define the renderer mapping and
+ensure the old protocol paths still get a compatible view. Add cases for
+construction toggles, the fixed view, carousel selection and time, and screen
+bounds.
+
+To add a hardware profile, confirm the exact manufacturer model or wiring,
+chip, display controller, native USB mode, panel dimensions and rotation,
+SPI pins and backlight behavior. Add the firmware profile and a matching
+board ID in Firmware/boards.json. Build for that FQBN. Check layout at its
+resolution with host fixtures. Verify identify, draw, flash and reconnect on
+physical hardware before calling the model hardware-tested in the README.
+
+Run the following checks before proposing a change.
+
+    ./build.sh
+    Tests/Mac/integration.sh
+    Tests/Mac/screenshot.sh
+    python3 Tests/Mac/harnesses.py
+    Tests/Mac/t3-status.sh
+    python3 Tests/Firmware/screenshots.py --gfx /path/to/Adafruit_GFX_Library
+
+Use Pillow and Adafruit GFX 1.12.6 for matching firmware image baselines.
+The Mac integration test uses temporary profiles, and the harness test runs
+installed CLIs against a localhost synthetic service. The T3 status check
+uses synthetic SQLite state by default. The snapshot tests
+require a logged-in macOS desktop, or a C++ host and graphics library for
+the firmware renderer. To exercise USB, quit the main app first and run
+Tests/Mac/integration.sh --usb on a Mac with the display attached. Build all board profiles with the manifest's FQBN and flags.
+
+    python3 Tests/Firmware/compile_profiles.py --output-dir /tmp/ai-screen-builds
+
+Pass --profile BOARD_ID one or more times to select entries from the matrix.

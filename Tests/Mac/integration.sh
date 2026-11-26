@@ -5,10 +5,12 @@ tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
 export AISCREEN_TEST_INBOX="$tmp/inbox" CODEX_HOME="$tmp/codex" CLAUDE_CONFIG_DIR="$tmp/claude"
 binary="$tmp/AI Screen.app/Contents/MacOS/AIScreen"
-mkdir -p "$CODEX_HOME" "$CLAUDE_CONFIG_DIR" "$(dirname "$binary")"
+mkdir -p "$CODEX_HOME" "$CLAUDE_CONFIG_DIR" "$(dirname "$binary")" "$tmp/AI Screen.app/Contents/Resources"
 cp Build/AIScreen.plist "$tmp/AI Screen.app/Contents/Info.plist"
+cp Firmware/boards.json "$tmp/AI Screen.app/Contents/Resources/boards.json"
 xcrun swiftc -DAISCREEN_TEST -parse-as-library \
-    Sources/{Events,SessionDisplay,Frame,Serial,FirmwareInstaller}.swift Tests/Mac/Integration.swift -o "$binary"
+    Sources/{Events,SessionDisplay,Frame,Serial,FirmwareInstaller,T3Status,UsageReader}.swift \
+    Tests/Mac/{Integration,UsageFixtures}.swift -o "$binary"
 if [[ ${1:-} == --usb ]]; then
     "$binary" usb
     exit 0
@@ -40,22 +42,29 @@ for provider, env, name in [('Codex','CODEX_HOME','hooks.json'),('Claude','CLAUD
         "untouched": True, "hooks": {"Stop": [{"hooks": [{"type": "command", "command": command}]}]}}
 PY
 event() {
-    printf '{"session_id":"fixture-parent","hook_event_name":"%s","agent_id":"%s","tool_name":"%s","tool_input":{"example":"EXCLUDED PAYLOAD"}}\n' \
-        "$2" "${4:-}" "${3:-}" | "$binary" --hook "$1"
+    local input="${5:-}"
+    if [[ -z "$input" ]]; then input="{}"; fi
+    printf '{"session_id":"fixture-parent","hook_event_name":"%s","agent_id":"%s","tool_name":"%s","tool_input":%s}\n' \
+        "$2" "${4:-}" "${3:-}" "$input" | "$binary" --hook "$1"
 }
 event Claude SessionStart
 event Claude UserPromptSubmit
+event Claude PreToolUse Bash "" '{"command":"cat /private/EXCLUDED_SECRET","other":"EXCLUDED_PAYLOAD"}'
 event Claude SubagentStart "" fixture-child
 event Claude PreToolUse AskUserQuestion
 event Claude PostToolUse AskUserQuestion
 event Claude PermissionRequest Bash fixture-child
 event Claude PostToolUse Bash
 event Claude SubagentStop "" fixture-child
+event Codex SessionStart
+event Codex PreToolUse exec_command "" '{"cmd":"npm run test EXCLUDED_ARG","cwd":"/private/EXCLUDED_SECRET"}'
 event Codex PermissionRequest Bash
 event Codex Stop
 event Claude SessionEnd
 "$binary" --message 'Ready | again'
-if rg -q 'fixture-parent|fixture-child|EXCLUDED PAYLOAD' "$AISCREEN_TEST_INBOX"; then
+event Codex SubagentStart "" fixture-codex-child
+event Codex SubagentStop "" fixture-codex-child
+if rg -q 'fixture-parent|fixture-child|fixture-codex-child|EXCLUDED_|/private/' "$AISCREEN_TEST_INBOX"; then
     printf '%s\n' 'Private fields leaked into the inbox.' >&2
     exit 1
 fi

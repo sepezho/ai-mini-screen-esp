@@ -1,26 +1,31 @@
 #include <Adafruit_ST7789.h>
 #include <SPI.h>
+#include "BoardProfile.h"
 #include "Renderer.h"
+#include <stdio.h>
 #include <string.h>
 
 SPIClass lcdBus(FSPI);
-Adafruit_ST7789 display(&lcdBus, 14, 15, 21);
-GFXcanvas16 canvas(panel::Side, panel::Side);
+Adafruit_ST7789 display(&lcdBus, board.cs, board.dc, board.reset);
+GFXcanvas16 canvas(board.width(), board.height());
 
 Screen screen;
-char input[224];
+char input[480];
 size_t inputLength = 0;
 bool overflow = false, dirty = true;
 uint32_t lastEvent = 0, sceneStart = 0, lastFrame = 0;
 
 void acceptLine(uint32_t now) {
   if (!strcmp(input, "WHOAMI")) {
-    Serial.println("ROLE=aiscreen");
+    char reply[72];
+    snprintf(reply, sizeof(reply), "ROLE=aiscreen3|%s|%d|%d", board.id, board.width(), board.height());
+    Serial.println(reply);
     return;
   }
   Screen next;
-  if (!decodeAI1(input, next)) return;
-  if (screen.view != next.view || screen.mascot != next.mascot) sceneStart = now;
+  if (!decodeScreen(input, next)) return;
+  if (screen.view != next.view || screen.mascot != next.mascot ||
+      featuredProvider(screen) != featuredProvider(next)) sceneStart = now;
   if (!sameScreen(screen, next)) {
     screen = next;
     dirty = true;
@@ -30,12 +35,20 @@ void acceptLine(uint32_t now) {
 
 void setup() {
   Serial.begin(115200);
-  pinMode(22, OUTPUT);
-  digitalWrite(22, HIGH);
-  lcdBus.begin(7, -1, 6, 14);
-  display.init(panel::Side, panel::Side);
+  // Isolate an onboard SD card where it shares the display SPI bus.
+  if (board.otherChipSelect >= 0) {
+    pinMode(board.otherChipSelect, OUTPUT);
+    digitalWrite(board.otherChipSelect, HIGH);
+  }
+  lcdBus.begin(board.sck, -1, board.mosi, board.cs);
+  display.init(board.panelWidth, board.panelHeight);
   display.invertDisplay(true);
-  display.setRotation(2);
+  display.setRotation(board.rotation);
+  pinMode(board.backlight, OUTPUT);
+  if (board.backlightDuty == 255)
+    digitalWrite(board.backlight, HIGH);
+  else
+    analogWrite(board.backlight, board.backlightDuty);
 }
 
 void loop() {
@@ -64,15 +77,15 @@ void loop() {
   }
   const uint32_t frame = (now - sceneStart) / panel::FrameMillis;
   if (canvas.getBuffer() && (dirty || (panel::animates(screen) && frame != lastFrame))) {
-    panel::Band band{0, panel::Side};
+    panel::Band band{0, board.height()};
     if (dirty)
       panel::render(canvas, screen, frame);
     else
       band = panel::motion(canvas, screen, frame);
     // One contiguous RGB565 transfer. Text, including the footer, stays on glass.
     display.startWrite();
-    display.setAddrWindow(0, band.top, panel::Side, band.height);
-    display.writePixels(canvas.getBuffer() + band.top * panel::Side, panel::Side * band.height);
+    display.setAddrWindow(0, band.top, board.width(), band.height);
+    display.writePixels(canvas.getBuffer() + band.top * board.width(), board.width() * band.height);
     display.endWrite();
     lastFrame = frame;
     dirty = false;

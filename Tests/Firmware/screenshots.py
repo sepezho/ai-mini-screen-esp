@@ -19,8 +19,8 @@ from PIL import Image, ImageChops
 HERE = Path(__file__).resolve().parent
 SKETCH = HERE.parents[1] / "Firmware" / "AIScreen"
 GOLDENS = HERE / "Goldens"
-VIEWS = "idle working attention completion counts clock message standby".split()
-EDGES = "message-limit mascot-off clock-12h clock-24h clock-locale counts-wide field-limits".split()
+VIEWS = "roster idle working attention completion counts clock message standby".split()
+EDGES = "message-limit mascot-off clock-12h clock-24h clock-locale counts-wide field-limits roster-page-two compact limits usage".split()
 SIZE = (240, 240)
 FRAME_BYTES = 240 * 240 * 3
 POSTER_FRAME = 4
@@ -75,7 +75,8 @@ def check_png(name, actual, update):
 
 def filmstrip(temp, update):
     path = GOLDENS / "motion.gif"
-    frames = [tile([read_frame(temp / f"{v}.rgb", i) for v in VIEWS[:4]], 2) for i in range(64)]
+    scenes = ["roster", "working", "attention", "completion"]
+    frames = [tile([read_frame(temp / f"{v}.rgb", i) for v in scenes], 2) for i in range(64)]
     if update:
         colors = sorted({rgb for frame in frames for _, rgb in frame.getcolors(256)})
         palette = Image.new("P", (1, 1))
@@ -84,13 +85,38 @@ def filmstrip(temp, update):
         indexed[0].save(path, save_all=True, append_images=indexed[1:], duration=80,
                         loop=0, disposal=1, optimize=False)
     with Image.open(path) as animation:
-        if animation.n_frames != len(frames) or animation.info.get("loop") != 0:
-            raise SystemExit(f"Animation length or loop differs: {path}")
-        for i, actual in enumerate(frames):
-            animation.seek(i)
-            if (animation.info["duration"] != 80 or
-                    ImageChops.difference(animation.convert("RGB"), actual).getbbox()):
-                raise SystemExit(f"Animation frame {i} differs: {path}")
+        if animation.info.get("loop") != 0:
+            raise SystemExit(f"Animation loop differs: {path}")
+        logical_frame = 0
+        for frame in range(animation.n_frames):
+            animation.seek(frame)
+            duration = animation.info["duration"]
+            samples, remainder = divmod(duration, 80)
+            if remainder or samples < 1 or logical_frame + samples > len(frames):
+                raise SystemExit(f"Animation duration differs at {frame}: {path}")
+            actual = animation.convert("RGB")
+            for expected in frames[logical_frame:logical_frame + samples]:
+                if ImageChops.difference(actual, expected).getbbox():
+                    raise SystemExit(f"Animation frame {frame} differs: {path}")
+            logical_frame += samples
+        if logical_frame != len(frames):
+            raise SystemExit(f"Animation length differs: {path}")
+
+
+def verify_adaptive(temp, update):
+    manifest = json.loads((SKETCH.parent / "boards.json").read_text())
+    compiled_profiles = (temp / "profiles.txt").read_text().splitlines()
+    assert compiled_profiles == [f"{board['id']} {board['width']} {board['height']}" for board in manifest]
+    for index, board in enumerate(manifest):
+        assert board["buildFlags"] == f"-DAI_SCREEN_BOARD={index}"
+    sizes = {(board["width"], board["height"]) for board in manifest}
+    for width, height in sorted(sizes):
+        for view in ("roster", "limits", "usage"):
+            name = f"adaptive-{view}-{width}x{height}"
+            pixels = (temp / f"{name}.rgb").read_bytes()
+            assert len(pixels) == width * height * 3
+            check_png(name, Image.frombytes("RGB", (width, height), pixels), update)
+    print(f"{len(manifest)} hardware profiles across {len(sizes)} adaptive geometries.")
 
 
 def verify(temp, update):
@@ -115,7 +141,8 @@ def verify(temp, update):
     if json.loads(expected.read_text()) != digests:
         raise SystemExit("RGB565 animation regression in one or more views")
     filmstrip(temp, update)
-    print("15 screenshots, overview, 64 GIF frames and eight motion hashes passed.")
+    verify_adaptive(temp, update)
+    print(f"{len(VIEWS + EDGES)} screenshots, overview, 64 GIF samples and {len(VIEWS)} motion hashes passed.")
 
 
 if __name__ == "__main__":
