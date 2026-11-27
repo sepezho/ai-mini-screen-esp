@@ -13,22 +13,87 @@ xcrun swiftc -DAISCREEN_TEST -parse-as-library Sources/{Canvas,CanvasMCP,CanvasS
     Tests/Mac/CanvasTests.swift -o "$binary"
 "$binary"
 export CLAUDE_CONFIG_DIR="$tmp/claude" CODEX_HOME="$tmp/codex"
+mkdir -p "$CLAUDE_CONFIG_DIR"
+printf 'Personal Claude instructions.\r\nKeep this line.\r\n' > "$CLAUDE_CONFIG_DIR/CLAUDE.md"
+chmod 600 "$CLAUDE_CONFIG_DIR/CLAUDE.md"
+cp "$CLAUDE_CONFIG_DIR/CLAUDE.md" "$tmp/original-claude"
 installed="$("$binary" --install-skill claude)"
 test "$installed" = "$CLAUDE_CONFIG_DIR/skills/ai-screen/SKILL.md"
 test -f "$installed" && test ! -e "$CODEX_HOME"
+test "$(stat -f '%Lp' "$CLAUDE_CONFIG_DIR/CLAUDE.md")" = 600
+python3 - "$CLAUDE_CONFIG_DIR/CLAUDE.md" "$tmp/original-claude" <<'PYRULES'
+from pathlib import Path
+import sys
+
+rules, original = (Path(path).read_bytes() for path in sys.argv[1:])
+assert rules.startswith(original)
+assert rules.count(b"<!-- AI Screen skill: begin -->") == 1
+assert rules.count(b"<!-- AI Screen skill: end -->") == 1
+assert b"/skills/ai-screen/SKILL.md" in rules
+assert b"\n" not in rules.replace(b"\r\n", b"")
+PYRULES
+cp "$CLAUDE_CONFIG_DIR/CLAUDE.md" "$tmp/installed-claude"
+cp "$installed" "$tmp/installed-skill"
 test "$("$binary" --install-skill claude)" = "$installed"
+cmp "$CLAUDE_CONFIG_DIR/CLAUDE.md" "$tmp/installed-claude"
+cmp "$installed" "$tmp/installed-skill"
+
 mkdir -p "$CODEX_HOME/skills/ai-screen"
 printf '%s\n' 'Custom skill' > "$CODEX_HOME/skills/ai-screen/SKILL.md"
+printf '%s\n' 'Preserve Codex instructions.' > "$CODEX_HOME/AGENTS.md"
+cp "$CODEX_HOME/AGENTS.md" "$tmp/original-codex"
 if "$binary" --install-skill codex 2>/dev/null; then
     printf '%s\n' 'Installer replaced a custom skill.' >&2
     exit 1
 fi
 test "$(cat "$CODEX_HOME/skills/ai-screen/SKILL.md")" = 'Custom skill'
-export CODEX_HOME="$tmp/clean-codex"
+cmp "$CODEX_HOME/AGENTS.md" "$tmp/original-codex"
+
+export CODEX_HOME="$tmp/override-codex"
+mkdir -p "$CODEX_HOME"
+printf '%s\n' 'Base guidance.' > "$CODEX_HOME/AGENTS.md"
+printf '%s\n' 'Override guidance.' > "$CODEX_HOME/AGENTS.override.md"
 installed="$("$binary" --install-skill codex)"
 test "$installed" = "$CODEX_HOME/skills/ai-screen/SKILL.md"
-test -f "$installed"
-printf '%s\n' 'Skill CLI installs for the selected agent and protects custom skills.'
+test -f "$installed" && test "$(cat "$CODEX_HOME/AGENTS.md")" = 'Base guidance.'
+rules="$CODEX_HOME/AGENTS.override.md"
+test "$(head -n 1 "$rules")" = 'Override guidance.'
+printf '\nUser text after the managed section.\n' >> "$rules"
+cp "$rules" "$tmp/installed-override"
+test "$("$binary" --install-skill codex)" = "$installed"
+cmp "$rules" "$tmp/installed-override"
+python3 - "$rules" <<'PYRULES'
+from pathlib import Path
+import sys
+
+rules = Path(sys.argv[1])
+text = rules.read_text()
+assert text.count("<!-- AI Screen skill: begin -->") == 1
+begin = text.index("<!-- AI Screen skill: begin -->")
+end = text.index("<!-- AI Screen skill: end -->")
+rules.write_text(text[:begin] + "<!-- AI Screen skill: begin -->\nOld managed instructions.\n" + text[end:])
+PYRULES
+test "$("$binary" --install-skill codex)" = "$installed"
+cmp "$rules" "$tmp/installed-override"
+
+export CODEX_HOME="$tmp/empty-override-codex"
+mkdir -p "$CODEX_HOME"
+printf ' \n\n' > "$CODEX_HOME/AGENTS.override.md"
+cp "$CODEX_HOME/AGENTS.override.md" "$tmp/empty-override"
+"$binary" --install-skill codex >/dev/null
+cmp "$CODEX_HOME/AGENTS.override.md" "$tmp/empty-override"
+test -f "$CODEX_HOME/AGENTS.md"
+
+export CODEX_HOME="$tmp/malformed-codex"
+mkdir -p "$CODEX_HOME"
+printf '%s\n' '<!-- AI Screen skill: begin -->' > "$CODEX_HOME/AGENTS.md"
+if "$binary" --install-skill codex 2>/dev/null; then
+    printf '%s\n' 'Installer accepted an incomplete managed block.' >&2
+    exit 1
+fi
+test ! -e "$CODEX_HOME/skills"
+test "$(cat "$CODEX_HOME/AGENTS.md")" = '<!-- AI Screen skill: begin -->'
+printf '%s\n' 'Skill CLI passed profile precedence, idempotence, and preservation checks.'
 python3 - "$binary" <<'PY'
 import json
 import os

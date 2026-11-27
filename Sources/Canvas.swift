@@ -125,6 +125,52 @@ struct CanvasElement: Codable, Sendable {
     }
 }
 
+struct AutomaticCanvas {
+    private struct Activity: Equatable {
+        let title: String
+        let status: String
+        let detail: String
+        let summary: String
+        let color: String
+    }
+
+    private var activity: Activity?
+    private var lastDocument: CanvasDocument?
+
+    static func prefersSavedScene(savedAt: Date?, turnStartedAt: Date?, hasActivity: Bool) -> Bool {
+        guard hasActivity, let savedAt, let turnStartedAt else { return true }
+        return savedAt >= turnStartedAt
+    }
+
+    mutating func document(title: String, status: String, detail: String, summary: String,
+                           tone: Int) -> CanvasDocument {
+        let color = switch tone {
+        case 3: "#FFC47C"
+        case 4: "#7BE7AD"
+        default: "#8EACFF"
+        }
+        let next = Activity(title: title, status: status, detail: detail, summary: summary, color: color)
+        if let lastDocument, activity == next { return lastDocument }
+
+        let scene = CanvasScene(background: "#101827", elements: [
+            CanvasElement(type: .rect, x: 48, y: 160, width: 904, height: 629, color: "#1D2B42"),
+            CanvasElement(type: .rect, x: 48, y: 160, width: 904, height: 16, color: color),
+            CanvasElement(type: .text, x: 54, y: 53, width: 890, height: 100,
+                          size: 59, text: title, color: color, bold: true),
+            CanvasElement(type: .text, x: 82, y: 251, width: 830, height: 220,
+                          size: 113, text: status, color: "#F1F5FF", bold: true),
+            CanvasElement(type: .text, x: 84, y: 505, width: 830, height: 225,
+                          size: 68, text: detail, color: "#C1CFEA"),
+            CanvasElement(type: .text, x: 54, y: 853, width: 890, height: 102,
+                          size: 60, text: summary, color: "#A5B9DD")
+        ])
+        let document = CanvasDocument(revision: UUID(), scene: scene)
+        activity = next
+        lastDocument = document
+        return document
+    }
+}
+
 enum CanvasStore {
     static let directory: URL = {
         #if AISCREEN_TEST

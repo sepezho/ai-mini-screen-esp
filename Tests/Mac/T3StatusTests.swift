@@ -49,7 +49,7 @@ struct T3StatusTests {
             INSERT INTO orchestration_v2_projection_threads VALUES
                 ('a',NULL,NULL),('b',NULL,NULL),('child',NULL,NULL),('archived','done',NULL),('other',NULL,NULL);
             INSERT INTO orchestration_v2_projection_runs VALUES
-                ('openai-run','a',1,'pi','p','running','{"rootNodeId":"root","modelSelection":{"model":"openai/gpt-6-sol"}}'),
+                ('openai-run','a',1,'pi','p','running','{"rootNodeId":"root","startedAt":"2026-11-27T12:00:00.000Z","modelSelection":{"model":"openai/gpt-6-sol"}}'),
                 ('queued','a',2,'pi','p','queued','{"modelSelection":{"model":"anthropic/claude-fable-5"}}'),
                 ('claude-run','b',1,'claudeAgent','q','running','{}'),
                 ('child-run','child',1,'codex','r','running','{}'),
@@ -66,7 +66,7 @@ struct T3StatusTests {
         let now = Date()
         guard let snapshot = T3Status.read(from: file, now: now) else { preconditionFailure("T3 metadata query failed") }
         precondition(snapshot.events.count == 3)
-        precondition(snapshot.events.contains { $0.provider == "Codex" && $0.detail == "Editing code" })
+        precondition(snapshot.events.contains { $0.provider == "Codex" && $0.detail == "Editing code" && $0.turnStartedAt != nil })
         precondition(snapshot.events.contains { $0.provider == "Claude" && $0.parentID == nil })
         precondition(snapshot.events.contains { $0.provider == "Codex" && $0.parentID != nil })
         precondition(snapshot.aliases.contains(EventInbox.hash("Codex:native-session")))

@@ -39,7 +39,10 @@ final class ScreenModel: ObservableObject {
     @Published var showScreenSetup = false
 
     var selectableModes: [DisplayMode] {
-        carouselEnabled && carouselSource == .all ? DisplayMode.allCases : selectedModes
+        if !carouselEnabled {
+            return DisplayMode.allCases.filter { $0 == .canvas || enabledScreens.contains($0) }
+        }
+        return carouselSource == .all ? DisplayMode.allCases : selectedModes
     }
 
     private var selectedModes: [DisplayMode] { DisplayMode.allCases.filter(enabledScreens.contains) }
@@ -78,6 +81,9 @@ final class ScreenModel: ObservableObject {
 
     private var canvasFileKey: String?
     private var canvasDocument: CanvasDocument?
+    private var canvasSavedAt: Date?
+    private var automaticCanvas = AutomaticCanvas()
+    private var activeCanvasRevision: UUID?
     private var timer: Timer?
 
     init(defaults: UserDefaults = .standard) {
@@ -144,7 +150,8 @@ final class ScreenModel: ObservableObject {
         let frame = display.frame(mode: active, mascot: mascot, now: now, showSubagents: showSubagents,
                                   allowInterruptions: !carouselEnabled, limitLines: usage.limitLines,
                                   tokenLines: usage.tokenLines)
-        let canvas = active == .canvas ? refreshCanvas() : nil
+        let canvas = active == .canvas ? canvasForActivity(frame) : nil
+        activeCanvasRevision = canvas?.revision
         serial.update(frame: frame, canvas: canvas) { [weak self] ports, candidates, unrecognized in
             Task { @MainActor [weak self] in
                 guard let self else { return }
@@ -163,18 +170,29 @@ final class ScreenModel: ObservableObject {
         }
     }
 
+    private func canvasForActivity(_ frame: ScreenFrame) -> CanvasDocument {
+        if let saved = refreshCanvas(),
+           AutomaticCanvas.prefersSavedScene(savedAt: canvasSavedAt, turnStartedAt: display.newestObservedTurn,
+                                              hasActivity: frame.color != 2) {
+            return saved
+        }
+        return automaticCanvas.document(title: frame.title, status: frame.status, detail: frame.detail,
+                                        summary: frame.footer, tone: frame.color)
+    }
+
     private func refreshCanvas() -> CanvasDocument? {
         let info = try? FileManager.default.attributesOfItem(atPath: CanvasStore.location.path)
         let fingerprint = info.map { "\($0[.systemFileNumber] ?? ""):\($0[.modificationDate] ?? ""):\($0[.size] ?? "")" }
         if fingerprint != canvasFileKey {
             canvasFileKey = fingerprint
+            canvasSavedAt = info?[.modificationDate] as? Date
             canvasDocument = fingerprint == nil ? nil : CanvasStore.read()
         }
         return canvasDocument
     }
 
     var hasDisplayedCanvas: Bool {
-        guard let revision = canvasDocument?.revision else { return false }
+        guard let revision = activeCanvasRevision else { return false }
         let displays = ports.filter(\.canvasSupported)
         return !displays.isEmpty && displays.allSatisfy { $0.displayedCanvas == revision }
     }
@@ -290,7 +308,9 @@ enum EntryPoint {
     @MainActor static func main() {
         let args = CommandLine.arguments
         if args.dropFirst().first == "--install-skill" {
-            exit(CanvasSkillInstaller.run(Array(args.dropFirst(2))))
+            exit(CanvasSkillInstaller.run(Array(args.dropFirst(2))) { target in
+                try EventInbox.configure(provider: target == .claude ? "Claude" : "Codex", enabled: true)
+            })
         }
         if args.dropFirst().first == "--canvas" {
             exit(CanvasCommand.run(Array(args.dropFirst(2))))

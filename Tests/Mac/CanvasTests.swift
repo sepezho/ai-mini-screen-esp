@@ -22,12 +22,35 @@ enum CanvasTests {
                 try geometry()
                 try content()
                 try persistence()
+                try automaticActivity()
                 print("Canvas renderer, RGB565 transport, Unicode, image, and store checks passed.")
             } catch {
                 FileHandle.standardError.write(Data("Canvas test failed: \(error)\n".utf8))
                 exit(1)
             }
         }
+    }
+
+    static func automaticActivity() throws {
+        var activity = AutomaticCanvas()
+        let first = activity.document(title: "Codex", status: "Running tests",
+                                      detail: "Agent 1 is working.", summary: "1 working", tone: 4)
+        let same = activity.document(title: "Codex", status: "Running tests",
+                                     detail: "Agent 1 is working.", summary: "1 working", tone: 4)
+        let done = activity.document(title: "Codex", status: "Turn complete",
+                                     detail: "Ready for the next task.", summary: "0 working", tone: 4)
+        try check(first.revision == same.revision && first.revision != done.revision,
+                  "Automatic Canvas should only publish changed activity")
+        let saved = Date()
+        let later = saved.addingTimeInterval(10)
+        try check(!AutomaticCanvas.prefersSavedScene(savedAt: saved, turnStartedAt: later, hasActivity: true) &&
+                  AutomaticCanvas.prefersSavedScene(savedAt: later, turnStartedAt: saved, hasActivity: true) &&
+                  AutomaticCanvas.prefersSavedScene(savedAt: saved, turnStartedAt: later, hasActivity: false),
+                  "Live activity must temporarily yield to a newly published layout and restore old artwork on idle")
+        try done.scene.validate()
+        let commands = try CanvasRenderer.commands(for: done, width: 240, height: 240)
+        try check(commands.first == "CANVAS|BEGIN|240|240\n" && commands.last == "CANVAS|END\n",
+                  "Automatic Canvas must render a complete device frame")
     }
 
     static func check(_ condition: @autoclosure () -> Bool, _ message: String) throws {

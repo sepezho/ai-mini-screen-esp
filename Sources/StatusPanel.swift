@@ -211,6 +211,7 @@ struct StatusPanel: View {
                             ))
                             .toggleStyle(VisibleCheckbox(color: subdued))
                             .disabled(model.enabledScreens.contains(screen) && model.enabledScreens.count == 1)
+                            .help(screen == .canvas ? "Include AI Canvas in the selected carousel. It is always available in fixed mode." : "")
                         }
                     }
                     HStack(spacing: 16) {
@@ -252,7 +253,7 @@ struct StatusPanel: View {
             } else if model.currentMode == .canvas {
                 let message = model.ports.contains(where: \.canvasFailed) ? "A display could not load the layout. Send it again to retry."
                     : model.hasDisplayedCanvas ? "Layout shown on the display."
-                    : "Ask Claude Code or Codex to use the ai-screen skill."
+                    : "Agent activity appears here. Install the skill for custom layouts."
                 Text(message).font(.caption).foregroundStyle(subdued)
             }
         }

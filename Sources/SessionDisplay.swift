@@ -136,6 +136,7 @@ struct SessionDisplay {
     private var harnessAliases: Set<String> = []
     private var note: String?
     private var completion: ScreenEvent?
+    private(set) var newestObservedTurn: Date?
 
     mutating func consume(_ events: [ScreenEvent], now: Date) {
         for event in events where now.timeIntervalSince(event.date) < 900 {
@@ -145,6 +146,9 @@ struct SessionDisplay {
             }
             guard let provider = AgentProvider(rawValue: event.provider) else { continue }
             if let current = sessions[event.id], current.event.date > event.date { continue }
+            if let started = event.turnStartedAt, started <= now, started > (newestObservedTurn ?? .distantPast) {
+                newestObservedTurn = started
+            }
             if event.state == "ended" {
                 sessions.removeValue(forKey: event.id)
                 sessions = sessions.filter { $0.value.event.parentID != event.id }
@@ -228,8 +232,19 @@ struct SessionDisplay {
             return frame("Token usage", "Local usage", tokenLines.prefix(5).joined(separator: "~"),
                          footer: "Observed token counts")
         case .canvas:
-            return frame("AI Canvas", "Waiting for layout", "Use the AI Screen skill to send a layout.",
-                         footer: "Local agent display")
+            if let first = waiting.first {
+                return frame(first.provider.rawValue, first.caption,
+                             "Open the agent session to respond.", color: 3)
+            }
+            if let first = working.first {
+                return frame(first.provider.rawValue, first.caption,
+                             "Agent \(first.number) is working.", color: 4)
+            }
+            if let completion, !harnessAliases.contains(completion.id) {
+                return frame(completion.provider, "Turn complete",
+                             "Ready for the next task.", color: 4)
+            }
+            return frame("AI Canvas", "Ready", "Waiting for agent activity.")
         case .counts, .activity, .compact:
             return frame("Active agents", "\(values.count) open", "Claude  \(claude)   Codex  \(codex)",
                          footer: count)

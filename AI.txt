@@ -158,20 +158,44 @@ artwork. The layouts and art are built into the firmware.
 AI CANVAS
 ---------
 
-AI Canvas accepts a scene from a local terminal or MCP client. Enable the
-preset in Screen setup and select it directly or through the carousel.
+AI Canvas accepts a scene from a local terminal or MCP client. Select it
+directly in Display mode. Enable it in Screen setup to include it in a
+Selected carousel.
 The app renders the saved scene when AI Canvas is visible and redraws it for
 the attached panel geometry and rotation. It keeps the current scene on
 this Mac across app restarts until a new scene replaces it or it is cleared.
 
 Copy Skill Install Prompt copies instructions with the actual app path.
 Paste them into the local Claude Code or Codex session. The agent runs
---install-skill claude or --install-skill codex for its own profile and
-verifies the printed SKILL.md path and --canvas status. The installer writes
-to CLAUDE_CONFIG_DIR/skills or ~/.claude/skills for Claude Code and to
-CODEX_HOME/skills or ~/.codex/skills for Codex. Existing custom skills are
-preserved. Copy a fresh prompt after moving the app. The template is
-Resources/ai-screen/SKILL.md.
+--install-skill claude or --install-skill codex for its own profile, verifies
+the printed SKILL.md and the managed profile block, and runs --canvas status.
+
+The installer writes the skill to CLAUDE_CONFIG_DIR/skills or ~/.claude/skills
+for Claude Code, and to CODEX_HOME/skills or ~/.codex/skills for Codex. It
+adds or updates the marked block in CLAUDE.md or the effective Codex global
+instructions file. Codex uses AGENTS.override.md when non-empty and
+AGENTS.md otherwise. It preserves other instructions and custom skills.
+The installer configures local agent hooks. Start a new session and review
+the Codex hooks in /hooks if asked. Copy a fresh prompt after moving the
+app. The template is Resources/ai-screen/SKILL.md.
+
+The profile block asks each new session to send a short local scene on
+start, meaningful milestones, blockers or approval waits, and completion.
+Routine scenes use a fixed JSON template. A requested complex scene can
+use a lower-cost layout worker only when its harness supports explicit
+model selection and that delegation is authorized.
+
+When AI Canvas is visible and local hooks or T3 Code report activity,
+AI Screen can draw a lightweight status card without a model call. The
+automatic card can take priority over an older saved scene during a new
+turn. A scene sent during that turn takes priority. When the automatic card
+ends, the most recently saved scene resumes. Clients that never load the installed
+profile can still send scenes through the CLI or MCP when available.
+
+User instruction discovery is documented by the agent providers.
+
+    https://code.claude.com/docs/en/memory
+    https://developers.openai.com/codex/guides/agents-md
 
 The local executable commands are
 

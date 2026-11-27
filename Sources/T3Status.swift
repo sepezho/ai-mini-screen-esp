@@ -36,20 +36,25 @@ enum T3Status {
                    (SELECT i.type FROM orchestration_v2_projection_turn_items i
                     WHERE i.run_id=r.run_id AND i.status IN ('running','in_progress')
                       AND i.node_id=json_extract(r.payload_json,'$.rootNodeId')
-                    ORDER BY i.ordinal DESC LIMIT 1)
+                    ORDER BY i.ordinal DESC LIMIT 1),
+                   COALESCE(json_extract(r.payload_json,'$.startedAt'),
+                            json_extract(r.payload_json,'$.requestedAt'))
             FROM ranked r WHERE r.rank=1
             """
         let children = """
             SELECT a.subagent_id, COALESCE(a.driver,a.provider),
                    COALESCE(json_extract(a.payload_json,'$.modelSelection.model'),
                             json_extract(a.payload_json,'$.model')),
-                   a.status, a.thread_id, NULL
+                   a.status, a.thread_id, NULL, NULL
             FROM orchestration_v2_projection_subagents a
             JOIN orchestration_v2_projection_threads t ON t.thread_id=a.thread_id
             WHERE a.status IN \(live) AND a.completed_at IS NULL
                 AND t.archived_at IS NULL AND t.deleted_at IS NULL
             """
         guard let rootRows = rows(connection, sql: roots), let childRows = rows(connection, sql: children) else { return nil }
+        let dateParser = ISO8601DateFormatter()
+        let fractionalDateParser = ISO8601DateFormatter()
+        fractionalDateParser.formatOptions.insert(.withFractionalSeconds)
         let events = (rootRows + childRows).compactMap { values -> ScreenEvent? in
             guard let id = values[0], let provider = AgentProvider(name: values[1] ?? "", model: values[2] ?? "") else { return nil }
             let waiting = values[3] == "waiting"
@@ -58,7 +63,8 @@ enum T3Status {
             let child = values[4] != nil
             return ScreenEvent(provider: provider.rawValue, id: EventInbox.hash("T3:\(child ? "child" : "root"):\(id)"),
                                state: waiting ? "attention" : "work", detail: waiting ? "" : caption, date: now,
-                               parentID: values[4].map { EventInbox.hash("T3:root:\($0)") })
+                               parentID: values[4].map { EventInbox.hash("T3:root:\($0)") },
+                               turnStartedAt: values[6].flatMap { fractionalDateParser.date(from: $0) ?? dateParser.date(from: $0) })
         }
         let native = """
             SELECT provider, json_extract(payload_json,'$.nativeThreadRef.nativeId')

@@ -88,9 +88,11 @@ Use this command to send text from a local agent or shell while the app is runni
 
 ## AI Canvas
 
-AI Canvas lets a local agent put text, shapes, or images on the ESP display. In **Screen setup**, enable **AI Canvas** and select it, or add it to the carousel. Use canvas-capable firmware. Scenes persist on this Mac until replaced or cleared. The app redraws a stored scene for the current screen geometry and rotation.
+AI Canvas lets a local agent put text, shapes, or images on the ESP display. Select **AI Canvas** under **Display mode**. To include it in a **Selected** carousel, enable it in **Screen setup**. Use canvas-capable firmware. Scenes persist on this Mac until replaced or cleared. The app redraws a stored scene for the current screen geometry and rotation.
 
-Click **Copy Skill Install Prompt**, then paste it into Claude Code or Codex. The agent runs the bundled installer for its own profile and verifies the result. Open a new agent session if needed, then ask it to use [`ai-screen`](Resources/ai-screen/SKILL.md). Copy a fresh prompt if you move the app. Existing custom skills are preserved.
+Click **Copy Skill Install Prompt** and paste it into Claude Code or Codex. The agent runs the bundled installer for its own profile, then verifies the skill and the managed profile instructions. The installer also configures local activity hooks. Start a new session and review the Codex hooks in `/hooks` if prompted. The profile tells new sessions to use [`ai-screen`](Resources/ai-screen/SKILL.md) on task start, milestones, approval waits or blockers, and completion. Copy a fresh prompt after moving the app. Existing custom skills and unmarked instructions are preserved. [Claude Code user instructions](https://code.claude.com/docs/en/memory), [Codex user instructions](https://developers.openai.com/codex/guides/agents-md).
+
+When AI Canvas is visible, observed local hook or T3 Code activity can draw a simple status card without a model call. A scene sent during the active turn takes priority. When the automatic card ends, the most recently saved scene resumes. Agent-authored updates require an agent that can load the profile or explicitly invoke the local CLI or MCP tool.
 
 A terminal can send a scene directly.
 

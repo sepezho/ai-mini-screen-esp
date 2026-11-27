@@ -1,23 +1,27 @@
 ---
 name: ai-screen
-description: Draw, update, inspect, or clear a scene on the connected AI Screen ESP display. Use when the user asks to put text, images, charts, or graphics on AI Canvas.
+description: Publish local task progress or draw a custom scene on the AI Screen ESP display. Use on task start, meaningful milestones, blockers or approval waits, and completion when the always-on AI Screen profile is installed. Also use for explicit AI Canvas requests.
 ---
 
 <!-- Managed by AI Screen -->
 
-## Send a scene
+## Task updates
 
-1. Build the scene using the schema below. Call `show_canvas` with `{"scene": <scene>}` when MCP is available. Otherwise run the local command below with the scene on stdin.
-2. Use `canvas_status` or `--canvas status` to confirm the saved scene. The LCD draws it when AI Screen is running, a display is connected, and **AI Canvas** is visible.
-3. Use `clear_canvas` or `--canvas clear` when the user asks to remove the scene. Otherwise it stays on this Mac until replaced.
+Send a brief status when work starts, changes meaningfully, awaits approval or input, becomes blocked, or finishes. A routine scene has a short heading and one helpful line. Use the fixed lightweight JSON below and change the copy locally. Keep updates event-driven and local. Avoid raw prompts, credentials, private paths, and logs. The task coordinator owns the shared display. Any delegated layout worker returns scene JSON to the coordinator.
+
+For a requested complex design, choose the cheapest available subagent or model only when this harness exposes explicit model selection and the current request authorizes the delegation. Pass only the scene requirements. If that path is unavailable, compose the layout locally. Use the same local path for simple updates, without delegation.
+
+Use `show_canvas` with `{"scene": <scene>}` when a local MCP connection is already available. Otherwise send one scene object on stdin to the bundled executable. Continue the user's work if the local display is unreachable.
 
 ```sh
 @@AI_SCREEN_APP@@ --canvas show <<'JSON'
-{"background":"#101827","elements":[{"type":"text","x":80,"y":210,"width":840,"height":290,"text":"Build passed","size":110,"color":"#F1F5F9","bold":true,"align":"center"},{"type":"line","x":260,"y":650,"x2":740,"y2":650,"color":"#22C55E","stroke":18}]}
+{"background":"#101827","elements":[{"type":"text","x":70,"y":120,"width":860,"height":310,"text":"Started","size":120,"color":"#F1F5F9","bold":true},{"type":"text","x":70,"y":470,"width":860,"height":350,"text":"Checking the display app","size":75,"color":"#BFD1EC"}]}
 JSON
 ```
 
-## Scene schema
+Use `canvas_status` or `--canvas status` to check the saved scene when needed. It appears when the app and display are connected and **AI Canvas** is visible. The scene stays on this Mac until replaced or cleared. Use `clear_canvas` or `--canvas clear` when the user asks to remove it.
+
+## Custom scene schema
 
 Use up to 48 `elements` and an optional `background` color. Draw order follows array order. Coordinates run from 0 to 1000 with the origin at the top left. Box width and height run from 1 to 1000. Colors use `#RRGGBB`. A scene can occupy at most 768 KiB.
 
@@ -27,8 +31,6 @@ Use up to 48 `elements` and an optional `background` color. Draw order follows a
 | `rect` | `x`, `y`, `width`, `height`, `color`. |
 | `line` | `x`, `y`, `x2`, `y2`, `color`, `stroke` (1–100). |
 | `circle` | `x`, `y` (center), `radius` (1–500), `color`. |
-| `image` | `x`, `y`, `width`, `height`, `data` (bare base64 from PNG or JPEG, up to 350 KiB and 1600 × 1600 pixels). The image fits inside its box. Limit it to 350 KiB and 1600 × 1600 pixels. |
+| `image` | `x`, `y`, `width`, `height`, `data` (bare base64 from a local PNG or JPEG, up to 350 KiB and 1600 × 1600 pixels). The image fits inside its box. |
 
-Use short text, strong contrast, and generous margins for small LCDs. Keep image files small and compose text and simple graphics as vectors. The app renders the scene for the connected panel and redraws it when display settings or its carousel view change.
-
-A schema error leaves the saved scene intact. Correct the rejected field or simplify the scene, then retry. If status confirms a scene and the LCD shows another view, select **AI Canvas** or include it in the carousel. If the command path is stale, reinstall the skill from the relocated app.
+Keep text short and margins generous for small LCDs. A schema error leaves the saved scene intact. Correct the rejected field or simplify the scene before retrying. If the executable moved, reinstall the skill using the app's new install prompt.

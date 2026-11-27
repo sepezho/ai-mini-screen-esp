@@ -43,6 +43,7 @@ struct Integration {
             verifyRosterPaging()
             verifyRotation()
             verifyGeometry()
+            verifyAutomaticCanvasActivity()
             verifyDisplayOrientation()
             SerialScreens.verifyCanvasTransport(frame: SessionDisplay().frame(mode: .activity, mascot: true, now: Date()))
             try verifyUsageReader()
@@ -219,6 +220,21 @@ struct Integration {
             let rotated = DisplayRole(line: "ROLE=aiscreen3|\(profile.id)|\(profile.height)|\(profile.width)")
             precondition(rotated?.profile == profile)
         }
+    }
+
+    static func verifyAutomaticCanvasActivity() {
+        let now = Date()
+        var display = SessionDisplay()
+        func event(_ state: String, _ detail: String = "") -> ScreenEvent {
+            ScreenEvent(provider: "Codex", id: "canvas-fixture", state: state, detail: detail, date: now)
+        }
+        precondition(display.frame(mode: .canvas, mascot: true, now: now).status == "Ready")
+        display.consume([event("work", AgentCaption.testing.rawValue)], now: now)
+        precondition(display.frame(mode: .canvas, mascot: true, now: now).status == "Running tests")
+        display.consume([event("approval")], now: now)
+        precondition(display.frame(mode: .canvas, mascot: true, now: now).status == "Approval needed")
+        display.consume([event("done")], now: now)
+        precondition(display.frame(mode: .canvas, mascot: true, now: now).status == "Turn complete")
     }
 
     static func verifyGeometry() {

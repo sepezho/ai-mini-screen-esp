@@ -8,6 +8,7 @@ struct ScreenEvent: Codable, Sendable {
     let detail: String
     let date: Date
     var parentID: String? = nil
+    var turnStartedAt: Date? = nil
 }
 
 enum AgentCaption: String, CaseIterable {
@@ -137,8 +138,10 @@ enum EventInbox {
         if (event == "SubagentStart" || event == "SubagentStop") && agent == nil { return }
         let parent = "\(arguments[2]):\(session)"
         let id = hash(agent.map { parent + ":agent:" + $0 } ?? parent)
-        try? write(ScreenEvent(provider: arguments[2], id: id, state: state, detail: detail, date: Date(),
-                               parentID: agent == nil ? nil : hash(parent)))
+        let now = Date()
+        try? write(ScreenEvent(provider: arguments[2], id: id, state: state, detail: detail, date: now,
+                               parentID: agent == nil ? nil : hash(parent),
+                               turnStartedAt: event == "UserPromptSubmit" && agent == nil ? now : nil))
     }
 
     private static func receiveAgentEvent() {
@@ -153,8 +156,11 @@ enum EventInbox {
             $0.isEmpty || $0.utf8.count > 256 || $0 == sourceID ? nil : hash("\(provider.rawValue):\($0)")
         }
         let caption = (json["caption"] as? String).flatMap(AgentCaption.init(rawValue:)) ?? .thinking
+        let now = Date()
+        let startsTurn = state == "work" && parent == nil && json["starts_turn"] as? Bool == true
         try? write(ScreenEvent(provider: provider.rawValue, id: hash("\(provider.rawValue):\(sourceID)"),
-                               state: state, detail: state == "work" ? caption.rawValue : "", date: Date(), parentID: parent))
+                               state: state, detail: state == "work" ? caption.rawValue : "", date: now, parentID: parent,
+                               turnStartedAt: startsTurn ? now : nil))
     }
 
     static func hash(_ value: String) -> String {

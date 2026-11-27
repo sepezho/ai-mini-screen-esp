@@ -214,9 +214,15 @@ private extension StatusController {
         model.notice = ""
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         for screen in DisplayMode.allCases { model.setScreen(screen, enabled: true) }
+        model.carouselEnabled = false
+        model.setScreen(.canvas, enabled: false)
+        model.mode = .canvas
+        try check(model.selectableModes.contains(.canvas) && model.currentMode == .canvas,
+                  "Fixed mode must show AI Canvas when it is excluded from the selected carousel")
         for (name, appearance, mode, carousel) in [
             ("mac-light", NSAppearance.Name.aqua, DisplayMode.activity, false),
             ("mac-dark", NSAppearance.Name.darkAqua, DisplayMode.activity, false),
+            ("mac-canvas-fixed", NSAppearance.Name.aqua, DisplayMode.canvas, false),
             ("mac-message-dark", NSAppearance.Name.darkAqua, DisplayMode.message, false),
             ("mac-carousel-dark", NSAppearance.Name.darkAqua, DisplayMode.activity, true)
         ] {
