@@ -7,6 +7,7 @@ final class ScreenModel: ObservableObject {
     @Published private(set) var ports: [DisplayConnection] = []
     @Published private(set) var candidates: [USBDevice] = []
     @Published private(set) var flashing = false
+    @Published private(set) var rotating = Set<USBDevice>()
     @Published private(set) var suggestedPort: USBDevice?
     @Published private(set) var installedHooks = Set<String>()
     @Published var message = ""
@@ -120,7 +121,7 @@ final class ScreenModel: ObservableObject {
             if ports.isEmpty {
                 let device = USBDevice(path: "/dev/cu.usbmodem-fixture", id: 1)
                 let role = DisplayRole.current(boardID: "waveshare-esp32-c6-lcd-1-3", width: 240, height: 240)
-                ports = [DisplayConnection(device: device, role: role)]
+                ports = [DisplayConnection(device: device, role: role, orientation: .right)]
                 candidates = [device]
             }
             return
@@ -215,6 +216,19 @@ final class ScreenModel: ObservableObject {
                 notice = enabled ? "Restart Claude Code to load the hooks." : "Restart \(provider) to finish disconnecting."
             }
         } catch { notice = "Couldn't update \(provider) hooks. \(error.localizedDescription)" }
+    }
+
+    func rotateClockwise(_ device: USBDevice) {
+        guard !flashing, !rotating.contains(device) else { return }
+        rotating.insert(device)
+        notice = ""
+        serial.rotateClockwise(device: device) { [weak self] error in
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                self.rotating.remove(device)
+                if let error { self.notice = error }
+            }
+        }
     }
 
     func flash(_ device: USBDevice, board: BoardProfile) {

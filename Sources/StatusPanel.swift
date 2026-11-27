@@ -24,6 +24,7 @@ struct StatusPanel: View {
         VStack(alignment: .leading, spacing: 15) {
             header
             displayControls
+            displayRotation
             Divider()
             integrations
             if let port = flashPort {
@@ -99,6 +100,45 @@ struct StatusPanel: View {
     private func chooseFirmware(_ device: USBDevice) {
         boardID = model.detectedBoard(for: device)?.id ?? ""
         flashPort = device
+    }
+
+    @ViewBuilder
+    private var displayRotation: some View {
+        let supported = model.ports.filter { $0.orientation != nil }
+        if supported.count == 1, let display = supported.first, let orientation = display.orientation {
+            HStack {
+                Button { model.rotateClockwise(display.device) } label: {
+                    Label("Rotate 90° clockwise", systemImage: "rotate.right")
+                }
+                .buttonStyle(QuietButton(foreground: accent))
+                .disabled(model.flashing || model.rotating.contains(display.device))
+                Spacer()
+                if model.rotating.contains(display.device) {
+                    ProgressView().controlSize(.small).accessibilityLabel("Rotating display")
+                } else {
+                    Text(orientation.degrees)
+                        .font(.caption.monospacedDigit()).foregroundStyle(subdued)
+                        .accessibilityLabel("Current rotation: \(orientation.degrees)")
+                }
+            }
+        } else if supported.count > 1 {
+            Menu {
+                ForEach(supported, id: \.device.id) { display in
+                    Button("\(display.device.name) · \(display.orientation?.degrees ?? "0°")") {
+                        model.rotateClockwise(display.device)
+                    }
+                    .disabled(model.rotating.contains(display.device))
+                }
+            } label: {
+                Label("Rotate 90° clockwise", systemImage: "rotate.right")
+            }
+            .menuStyle(.borderlessButton)
+            .tint(accent)
+            .disabled(model.flashing)
+        } else if connected {
+            Text("Update firmware to enable screen rotation.")
+                .font(.caption).foregroundStyle(subdued)
+        }
     }
 
     private var displayControls: some View {

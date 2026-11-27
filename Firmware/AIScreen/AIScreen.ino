@@ -1,4 +1,5 @@
 #include <Adafruit_ST7789.h>
+#include <Preferences.h>
 #include <SPI.h>
 #include "BoardProfile.h"
 #include "Renderer.h"
@@ -7,7 +8,21 @@
 
 SPIClass lcdBus(FSPI);
 Adafruit_ST7789 display(&lcdBus, board.cs, board.dc, board.reset);
-GFXcanvas16 canvas(board.width(), board.height());
+// Two row layouts share one physical pixel allocation. Adafruit_GFX's own
+// canvas rotation changes pixel order, so the layout and LCD rotate separately.
+class SharedCanvas : public GFXcanvas16 {
+public:
+  SharedCanvas(int width, int height, uint16_t *pixels) : GFXcanvas16(width, height, false) {
+    buffer = pixels;
+  }
+};
+
+GFXcanvas16 normalCanvas(board.width(), board.height());
+SharedCanvas sidewaysCanvas(board.height(), board.width(), normalCanvas.getBuffer());
+GFXcanvas16 *canvas = &normalCanvas;
+Preferences settings;
+bool settingsOpen = false;
+uint8_t quarterTurns = 0;
 
 Screen screen;
 char input[480];
@@ -15,11 +30,39 @@ size_t inputLength = 0;
 bool overflow = false, dirty = true;
 uint32_t lastEvent = 0, sceneStart = 0, lastFrame = 0;
 
+void setOrientation(uint8_t turns) {
+  quarterTurns = turns;
+  canvas = turns % 2 ? &sidewaysCanvas : &normalCanvas;
+  display.setRotation((board.rotation + turns) % 4);
+  dirty = true;
+}
+
+void sendIdentity() {
+  char reply[72];
+  snprintf(reply, sizeof(reply), "ROLE=aiscreen3|%s|%d|%d", board.id, canvas->width(), canvas->height());
+  Serial.println(reply);
+  snprintf(reply, sizeof(reply), "ROTATION|%u", static_cast<unsigned>(quarterTurns) * 90);
+  Serial.println(reply);
+}
+
+bool isRotationCommand() { return inputLength >= 6 && !strncmp(input, "ROTATE", 6); }
+
 void acceptLine(uint32_t now) {
   if (!strcmp(input, "WHOAMI")) {
-    char reply[72];
-    snprintf(reply, sizeof(reply), "ROLE=aiscreen3|%s|%d|%d", board.id, board.width(), board.height());
-    Serial.println(reply);
+    sendIdentity();
+    return;
+  }
+  if (isRotationCommand()) {
+    constexpr const char *commands[] = {"ROTATE|0", "ROTATE|90", "ROTATE|180", "ROTATE|270"};
+    uint8_t requested = 0;
+    while (requested < 4 && strcmp(input, commands[requested])) ++requested;
+    if (requested == 4 || (requested != quarterTurns &&
+                          (!settingsOpen || settings.putUChar("rotation", requested) != 1))) {
+      Serial.println("ROTATION|ERR");
+      return;
+    }
+    if (requested != quarterTurns) setOrientation(requested);
+    sendIdentity();
     return;
   }
   Screen next;
@@ -43,7 +86,9 @@ void setup() {
   lcdBus.begin(board.sck, -1, board.mosi, board.cs);
   display.init(board.panelWidth, board.panelHeight);
   display.invertDisplay(true);
-  display.setRotation(board.rotation);
+  settingsOpen = settings.begin("ai-screen", false);
+  const uint8_t saved = settingsOpen ? settings.getUChar("rotation", 0) : 0;
+  setOrientation(saved < 4 ? saved : 0);
   pinMode(board.backlight, OUTPUT);
   if (board.backlightDuty == 255)
     digitalWrite(board.backlight, HIGH);
@@ -54,11 +99,13 @@ void setup() {
 void loop() {
   while (Serial.available()) {
     const char byte = Serial.read();
-    if (byte == '\r') continue;
     if (byte == '\n') {
       if (!overflow) {
+        if (inputLength && input[inputLength - 1] == '\r') --inputLength;
         input[inputLength] = 0;
         acceptLine(millis());
+      } else if (isRotationCommand()) {
+        Serial.println("ROTATION|ERR");
       }
       inputLength = 0;
       overflow = false;
@@ -76,16 +123,16 @@ void loop() {
     dirty = true;
   }
   const uint32_t frame = (now - sceneStart) / panel::FrameMillis;
-  if (canvas.getBuffer() && (dirty || (panel::animates(screen) && frame != lastFrame))) {
-    panel::Band band{0, board.height()};
+  if (canvas->getBuffer() && (dirty || (panel::animates(screen) && frame != lastFrame))) {
+    panel::Band band{0, canvas->height()};
     if (dirty)
-      panel::render(canvas, screen, frame);
+      panel::render(*canvas, screen, frame);
     else
-      band = panel::motion(canvas, screen, frame);
+      band = panel::motion(*canvas, screen, frame);
     // One contiguous RGB565 transfer. Text, including the footer, stays on glass.
     display.startWrite();
-    display.setAddrWindow(0, band.top, board.width(), band.height);
-    display.writePixels(canvas.getBuffer() + band.top * board.width(), board.width() * band.height);
+    display.setAddrWindow(0, band.top, canvas->width(), band.height);
+    display.writePixels(canvas->getBuffer() + band.top * canvas->width(), canvas->width() * band.height);
     display.endWrite();
     lastFrame = frame;
     dirty = false;

@@ -41,11 +41,16 @@ def build_capture(gfx, temp):
     for header in ("Print", "SPI", "Adafruit_I2CDevice", "Adafruit_SPIDevice"):
         (temp / f"{header}.h").write_text('#include "Arduino.h"\n')
     binary = temp / "capture"
-    subprocess.run([os.getenv("CXX", "c++"), "-std=c++17", "-O2", "-DARDUINO=108",
-                    "-I", HERE / "host", "-I", temp, "-I", gfx, "-I", SKETCH,
-                    HERE / "capture.cpp", *sorted(SKETCH.glob("*.cpp")),
-                    gfx / "Adafruit_GFX.cpp", "-o", binary], check=True)
+    compiler = [os.getenv("CXX", "c++"), "-std=c++17", "-O2", "-DARDUINO=108",
+                "-I", HERE / "host", "-I", temp, "-I", gfx, "-I", SKETCH,
+                HERE / "capture.cpp", *sorted(SKETCH.glob("*.cpp")),
+                gfx / "Adafruit_GFX.cpp", "-o", binary]
+    subprocess.run(compiler, check=True)
     subprocess.run([binary, temp], check=True)
+    # Exercise the actual rotated write window on both rectangular orientations.
+    for profile in (1, 8):
+        subprocess.run([*compiler, f"-DAI_SCREEN_BOARD={profile}"], check=True)
+        subprocess.run([binary, "--rotation-only"], check=True)
 
 
 def read_frame(path, index):

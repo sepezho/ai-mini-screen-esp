@@ -12,6 +12,26 @@ struct USBDevice: Identifiable, Hashable, Sendable {
 struct DisplayConnection: Equatable, Sendable {
     let device: USBDevice
     let role: DisplayRole
+    var orientation: DisplayOrientation? = nil
+}
+
+enum DisplayOrientation: Int, CaseIterable, Sendable {
+    case upright = 0
+    case right = 90
+    case upsideDown = 180
+    case left = 270
+
+    init?(reply: String) {
+        let prefix = "ROTATION|"
+        guard reply.hasPrefix(prefix) else { return nil }
+        let value = reply.dropFirst(prefix.count)
+        guard let degrees = Int(value), String(degrees) == value else { return nil }
+        self.init(rawValue: degrees)
+    }
+
+    var clockwise: Self { Self(rawValue: (rawValue + 90) % 360) ?? .upright }
+    var command: String { "\nROTATE|\(rawValue)\n" }
+    var degrees: String { "\(rawValue)°" }
 }
 
 enum DisplayRole: Equatable, Sendable {
@@ -37,7 +57,10 @@ enum DisplayRole: Equatable, Sendable {
 
     var profile: BoardProfile? {
         guard case let .current(id, width, height) = self else { return nil }
-        return BoardProfile.supported.first { $0.id == id && $0.width == width && $0.height == height }
+        return BoardProfile.supported.first {
+            $0.id == id && (($0.width == width && $0.height == height) ||
+                           ($0.width == height && $0.height == width))
+        }
     }
 
     var dimensions: String? {
@@ -56,17 +79,83 @@ enum DisplayRole: Equatable, Sendable {
 }
 
 final class SerialScreens: @unchecked Sendable {
+    private struct RotationRequest {
+        let target: DisplayOrientation
+        let completion: @Sendable (String?) -> Void
+        var deadline: TimeInterval
+        var retried = false
+    }
+
     private struct Connection {
+        let device: USBDevice
         let fd: Int32
         let opened: Date
         var received = ""
         var role: DisplayRole?
+        var orientation: DisplayOrientation?
+        var rotation: RotationRequest?
+
+        mutating func receive(_ line: String) {
+            if let role = DisplayRole(line: line) { self.role = role }
+            if let orientation = DisplayOrientation(reply: line) {
+                self.orientation = orientation
+                if rotation?.target == orientation { finishRotation(error: nil) }
+            } else if line == "ROTATION|ERR" {
+                finishRotation(error: "The display could not save its orientation.")
+            }
+        }
+
+        mutating func finishRotation(error: String?) {
+            let request = rotation
+            rotation = nil
+            request?.completion(error)
+        }
     }
     private let queue = DispatchQueue(label: "ai.screen.serial", qos: .utility)
     private var connections: [String: Connection] = [:]
     private var retryAfter: [String: Date] = [:]
 
     private var flashing: String?
+
+    func rotateClockwise(device: USBDevice, completion: @escaping @Sendable (String?) -> Void) {
+        queue.async {
+            guard var connection = self.connections[device.path], connection.device == device,
+                  Self.devices()[device.path] == device,
+                  let orientation = connection.orientation,
+                  connection.rotation == nil else {
+                completion("Rotation is unavailable for this display.")
+                return
+            }
+            let target = orientation.clockwise
+            guard self.send(target.command, to: connection.fd) else {
+                completion("Could not send rotation over USB.")
+                return
+            }
+            connection.rotation = RotationRequest(target: target, completion: completion,
+                                                  deadline: ProcessInfo.processInfo.systemUptime + 1.5)
+            self.connections[device.path] = connection
+        }
+    }
+
+    private func closeConnection(_ path: String) {
+        guard var connection = connections.removeValue(forKey: path) else { return }
+        close(connection.fd)
+        connection.finishRotation(error: "The display disconnected during rotation.")
+    }
+
+    private func retryRotation(_ connection: inout Connection, uptime: TimeInterval) {
+        guard var request = connection.rotation, uptime >= request.deadline else { return }
+        if !request.retried, send(request.target.command, to: connection.fd) {
+            request.retried = true
+            request.deadline = uptime + 1.5
+            connection.rotation = request
+        } else {
+            // Refresh orientation before allowing another click after a lost reply.
+            connection.orientation = nil
+            connection.finishRotation(error: "The display did not confirm rotation.")
+            _ = send("\nWHOAMI\n", to: connection.fd)
+        }
+    }
 
     func flash(device: USBDevice, board: BoardProfile, completion: @escaping @Sendable (String) -> Void) {
         queue.async {
@@ -76,7 +165,7 @@ final class SerialScreens: @unchecked Sendable {
                 return
             }
             self.flashing = port
-            if let connection = self.connections.removeValue(forKey: port) { close(connection.fd) }
+            self.closeConnection(port)
             DispatchQueue.global(qos: .userInitiated).async {
                 let result = FirmwareInstaller.upload(port: port, board: board) {
                     Self.devices()[port] == device
@@ -110,8 +199,8 @@ final class SerialScreens: @unchecked Sendable {
         return paths
     }
 
-    private func connect(_ path: String) -> Connection? {
-        let fd = open(path, O_RDWR | O_NOCTTY | O_NONBLOCK)
+    private func connect(_ device: USBDevice) -> Connection? {
+        let fd = open(device.path, O_RDWR | O_NOCTTY | O_NONBLOCK)
         guard fd >= 0 else { return nil }
         var settings = termios()
         guard ioctl(fd, TIOCEXCL) == 0, tcgetattr(fd, &settings) == 0 else { close(fd); return nil }
@@ -122,7 +211,7 @@ final class SerialScreens: @unchecked Sendable {
         guard tcsetattr(fd, TCSANOW, &settings) == 0 else { close(fd); return nil }
         var signals = Int32(TIOCM_DTR | TIOCM_RTS)
         _ = ioctl(fd, TIOCMBIC, &signals)
-        return Connection(fd: fd, opened: Date())
+        return Connection(device: device, fd: fd, opened: Date())
     }
 
     private func send(_ string: String, to fd: Int32) -> Bool {
@@ -149,12 +238,14 @@ final class SerialScreens: @unchecked Sendable {
             let devices = Self.devices()
             let present = Set(devices.keys).subtracting(self.flashing.map { [$0] } ?? [])
             let now = Date()
-            for path in self.connections.keys.filter({ !present.contains($0) }) {
-                if let connection = self.connections.removeValue(forKey: path) { close(connection.fd) }
+            let uptime = ProcessInfo.processInfo.systemUptime
+            for (path, connection) in self.connections where !present.contains(path) || devices[path] != connection.device {
+                self.closeConnection(path)
+                self.retryAfter.removeValue(forKey: path)
             }
             self.retryAfter = self.retryAfter.filter { present.contains($0.key) && $0.value > now }
             for path in present where self.connections[path] == nil && self.retryAfter[path] == nil {
-                if let connection = self.connect(path) { self.connections[path] = connection }
+                if let device = devices[path], let connection = self.connect(device) { self.connections[path] = connection }
                 else { self.retryAfter[path] = now.addingTimeInterval(5) }
             }
             var ready: [DisplayConnection] = []
@@ -167,7 +258,7 @@ final class SerialScreens: @unchecked Sendable {
                     while let end = connection.received.firstIndex(where: \.isNewline) {
                         let line = connection.received[..<end].trimmingCharacters(in: .whitespacesAndNewlines)
                         connection.received.removeSubrange(...end)
-                        if let role = DisplayRole(line: line) { connection.role = role }
+                        connection.receive(line)
                     }
                     if connection.received.count > 2048 { connection.received = "" }
                 }
@@ -175,11 +266,15 @@ final class SerialScreens: @unchecked Sendable {
                 let payload = connection.role?.packet(for: frame) ?? "\nWHOAMI\n"
                 if alive && (connection.role != nil || now.timeIntervalSince(connection.opened) < 4)
                     && self.send(payload, to: connection.fd) {
+                    self.retryRotation(&connection, uptime: uptime)
                     self.connections[path] = connection
-                    if let role = connection.role, let device = devices[path] { ready.append(DisplayConnection(device: device, role: role)) }
+                    if let role = connection.role {
+                        ready.append(DisplayConnection(device: connection.device, role: role,
+                                                       orientation: connection.orientation))
+                    }
                 } else {
-                    close(connection.fd)
-                    self.connections.removeValue(forKey: path)
+                    self.connections[path] = connection
+                    self.closeConnection(path)
                     self.retryAfter[path] = now.addingTimeInterval(5)
                     if alive && connection.role == nil, let device = devices[path] { unrecognized.append(device) }
                 }

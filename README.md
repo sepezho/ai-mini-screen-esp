@@ -15,6 +15,10 @@ AI Screen puts Claude Code, OpenAI Codex, and supported local T3 Code activity o
 3. In **Agent hooks**, install hooks for the tools you use. Restart the corresponding CLI. For Codex, open `/hooks` and review and trust the installed commands. Use a Codex version that supports lifecycle hooks.
 4. Turn on **Open at login** in the menu bar panel if desired.
 
+## Screen orientation
+
+Click **Rotate 90° clockwise** in the menu bar panel. The entire display turns one quarter turn and saves the angle on the board. Rectangular layouts reflow to the new dimensions. Update older firmware once to enable the control.
+
 ## Supported hardware
 
 The original target is the Waveshare ESP32-C6-LCD-1.3, an ESP32-C6FH4 board with an integrated 1.3-inch 240 × 240 IPS panel, ST7789V2 controller, and 4 MB flash. Use a USB data cable and the board's native ESP USB port.
@@ -55,7 +59,7 @@ AI Screen probes native Espressif USB serial at 115200 baud. Current firmware id
 
 For a first install, choose the exact model printed on the board or its packaging. USB enumeration identifies the Espressif serial interface. The installed firmware supplies the panel model and dimensions.
 
-1. Install Arduino CLI in `/opt/homebrew/bin` or `/usr/local/bin`, Espressif's Arduino ESP32 core 3.3.x, and the Adafruit libraries.
+1. Install Arduino CLI in `/opt/homebrew/bin` or `/usr/local/bin`, Espressif's Arduino ESP32 core 3.3.x, Adafruit GFX 1.12.6 or later, and the Adafruit ST7735 and ST7789 library.
 
    ```sh
    arduino-cli core update-index --additional-urls https://espressif.github.io/arduino-esp32/package_esp32_index.json

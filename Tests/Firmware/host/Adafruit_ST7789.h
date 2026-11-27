@@ -10,6 +10,7 @@ struct SPIClass {
 struct Adafruit_ST7789 {
   int top = 0, height = 0, writes = 0;
   int panelWidth = 0, panelHeight = 0, logicalWidth = 0, logicalHeight = 0;
+  int angle = 0;
   bool transaction = false;
   std::vector<uint16_t> glass;
   Adafruit_ST7789(SPIClass *, int, int, int) {}
@@ -20,6 +21,7 @@ struct Adafruit_ST7789 {
   }
   void invertDisplay(bool) {}
   void setRotation(int rotation) {
+    angle = rotation;
     logicalWidth = rotation % 2 ? panelHeight : panelWidth;
     logicalHeight = rotation % 2 ? panelWidth : panelHeight;
   }

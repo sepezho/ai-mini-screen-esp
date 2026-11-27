@@ -36,7 +36,7 @@ void send(const std::string &s, uint32_t ms) {
   tick(ms);
 }
 void checkPixels(uint32_t frame) {
-  GFXcanvas16 reference(panel::Side, panel::Side);
+  GFXcanvas16 reference(display.logicalWidth, display.logicalHeight);
   panel::render(reference, screen, frame);
   assert(std::equal(display.glass.begin(), display.glass.end(), reference.getBuffer()));
 }
@@ -58,13 +58,101 @@ void checkLayout() {
       if (x < 10 || x >= 230 || y < 9 || y >= 232) assert(display.glass[y * 240 + x] == background);
   }
 }
+std::string identity(unsigned turns) {
+  const bool sideways = turns % 2;
+  const int w = sideways ? board.height() : board.width();
+  const int h = sideways ? board.width() : board.height();
+  return std::string("ROLE=aiscreen3|") + board.id + "|" + std::to_string(w) + "|" +
+         std::to_string(h) + "\nROTATION|" + std::to_string(turns * 90) + "\n";
+}
+
+void rotateTests() {
+  assert(normalCanvas.getBuffer() && normalCanvas.getBuffer() == sidewaysCanvas.getBuffer());
+  assert(quarterTurns == 0 && orientationWrites == 0);
+  send(std::string(fixtures[1].wire) + "\n", 0);
+  assert(screen.view == View::Roster && screen.rowCount == 4);
+  Serial.replies.clear();
+  send("ROT", 1);
+  assert(Serial.replies.empty());
+  send("ATE|90\r\n", 2);
+  assert(Serial.replies == identity(1) && quarterTurns == 1 && savedOrientation == 1);
+  assert(display.angle == (board.rotation + 1) % 4 && orientationWrites == 1);
+  assert(display.logicalWidth == board.height() && display.logicalHeight == board.width());
+  assert(screen.view == View::Roster && screen.rowCount == 4 && display.height == canvas->height());
+  checkPixels(0);
+
+  Serial.replies.clear();
+  int writes = display.writes;
+  send("ROTATE|90\n", 3);
+  assert(Serial.replies == identity(1) && orientationWrites == 1 && display.writes == writes);
+
+  Serial.replies.clear();
+  send("ROTATE|360\nROTATE|01\nROTATE|90|0\nROTATE|\nROTATE|9\r0\n", 4);
+  send("ROTATE|90" + std::string(1, '\0') + "\n", 5);
+  send("ROTATE|" + std::string(480, '0') + "\n", 6);
+  assert(Serial.replies == std::string("ROTATION|ERR\nROTATION|ERR\nROTATION|ERR\nROTATION|ERR\n") +
+                             "ROTATION|ERR\nROTATION|ERR\nROTATION|ERR\n");
+  assert(quarterTurns == 1 && orientationWrites == 1 && display.writes == writes);
+  Serial.replies.clear();
+  send("ROTATE|180\n", 7);
+  assert(Serial.replies == identity(2) && savedOrientation == 2 && orientationWrites == 2);
+  assert(display.angle == (board.rotation + 2) % 4 && display.logicalWidth == board.width());
+  checkPixels(0);
+
+  Serial.replies.clear();
+  preferenceWritesFail = true;
+  send("ROTATE|270\n", 8);
+  preferenceWritesFail = false;
+  assert(Serial.replies == "ROTATION|ERR\n" && quarterTurns == 2 && orientationWrites == 2);
+
+  Serial.replies.clear();
+  send("ROTATE|270\n", 9);
+  assert(Serial.replies == identity(3) && savedOrientation == 3 && orientationWrites == 3);
+  assert(display.angle == (board.rotation + 3) % 4 && display.logicalWidth == board.height());
+  checkPixels(0);
+
+  Serial.replies.clear();
+  screen = Screen{};
+  settings.end();
+  setup();
+  send("WHOAMI\n", 10);
+  assert(Serial.replies == identity(3) && savedOrientation == 3 && orientationWrites == 3);
+  assert(canvas == &sidewaysCanvas);
+  checkPixels(0);
+
+  Serial.replies.clear();
+  send("ROTATE|0\n", 11);
+  assert(Serial.replies == identity(0) && savedOrientation == 0 && orientationWrites == 4);
+  assert(canvas == &normalCanvas && display.angle == board.rotation);
+  checkPixels(0);
+
+  Serial.replies.clear();
+  savedOrientation = 255;
+  settings.end();
+  setup();
+  send("WHOAMI\n", 12);
+  assert(Serial.replies == identity(0) && quarterTurns == 0 && orientationWrites == 4);
+
+  Serial.replies.clear();
+  settings.end();
+  preferenceStorageAvailable = false;
+  setup();
+  send("ROTATE|90\nROTATE|0\n", 13);
+  assert(Serial.replies == "ROTATION|ERR\n" + identity(0));
+  assert(quarterTurns == 0 && canvas == &normalCanvas && orientationWrites == 4);
+  preferenceStorageAvailable = true;
+  savedOrientationExists = false;
+  setup();
+  Serial.replies.clear();
+}
+
 void protocolTests() {
   tick(0);
   assert(screen.view == View::Standby && display.height == 240);
   send("WHO", 1);
   assert(Serial.replies.empty());
   send("AMI\r\n", 2);
-  assert(Serial.replies == std::string("ROLE=aiscreen3|") + board.id + "|240|240\n");
+  assert(Serial.replies == identity(0));
   std::string event = fixtures[2].wire;
   send(event.substr(0, 12), 100);
   assert(screen.view == View::Standby);
@@ -160,9 +248,15 @@ void responsive(const std::string &dir) {
   for (const auto &profile : boardProfiles) {
     const std::pair dimensions{profile.width(), profile.height()};
     detected << profile.id << ' ' << dimensions.first << ' ' << dimensions.second << '\n';
-    if (std::find(sizes.begin(), sizes.end(), dimensions) != sizes.end()) continue;
-    sizes.push_back(dimensions);
-    const int w = dimensions.first, h = dimensions.second;
+    if (std::find(sizes.begin(), sizes.end(), dimensions) == sizes.end()) sizes.push_back(dimensions);
+  }
+  const auto defaultLayouts = sizes.size();
+  for (size_t i = 0; i < defaultLayouts; ++i) {
+    const std::pair dimensions{sizes[i].second, sizes[i].first};
+    if (std::find(sizes.begin(), sizes.end(), dimensions) == sizes.end()) sizes.push_back(dimensions);
+  }
+  for (size_t i = 0; i < sizes.size(); ++i) {
+    const auto [w, h] = sizes[i];
     GFXcanvas16 copy(w, h), fresh(w, h);
     for (const auto *wire : {fixtures[1].wire, compactWire, fixtures[5].wire, fixtures[6].wire,
                             fixtures[7].wire, limitsWire, usageWire}) {
@@ -187,7 +281,7 @@ void responsive(const std::string &dir) {
           }
         }
       }
-      if (wire == fixtures[1].wire || wire == limitsWire || wire == usageWire) {
+      if (i < defaultLayouts && (wire == fixtures[1].wire || wire == limitsWire || wire == usageWire)) {
         const auto name = wire == fixtures[1].wire ? "roster" : wire == limitsWire ? "limits" : "usage";
         std::ofstream file(dir + "/adaptive-" + name + "-" + std::to_string(w) + "x" +
                            std::to_string(h) + ".rgb", std::ios::binary);
@@ -224,6 +318,11 @@ void capture(const Fixture &fixture, const std::string &dir, uint32_t start) {
 int main(int argc, char **argv) {
   if (argc != 2) return 2;
   setup();
+  rotateTests();
+  if (std::string(argv[1]) == "--rotation-only") {
+    std::cout << "Rotation passed for " << board.id << ".\n";
+    return 0;
+  }
   protocolTests();
   uint32_t start = 20000;
   for (auto &fixture : fixtures) {
@@ -254,5 +353,5 @@ int main(int argc, char **argv) {
   still("limits", limitsWire, dir, start + 7500);
   still("usage", usageWire, dir, start + 8000);
   responsive(dir);
-  std::cout << "AI1–AI3 protocol, timed standby, partial SPI and responsive layout checks passed.\n";
+  std::cout << "AI1–AI3, persisted rotation, standby, partial SPI and responsive layout checks passed.\n";
 }

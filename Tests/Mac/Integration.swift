@@ -43,6 +43,7 @@ struct Integration {
             verifyRosterPaging()
             verifyRotation()
             verifyGeometry()
+            verifyDisplayOrientation()
             try verifyUsageReader()
             print("PASS hook lifecycle, carousel, geometry, usage freshness, privacy and packet framing")
         }
@@ -200,6 +201,23 @@ struct Integration {
         precondition(rotation.active(at: 1300, fallback: .message) == .clock)
         rotation.configure(modes: [.clock], interval: 7, preferred: .activity, now: 1400)
         precondition(rotation.active(at: 1937, fallback: .message) == .clock)
+    }
+
+    static func verifyDisplayOrientation() {
+        var angle = DisplayOrientation.upright
+        for degrees in [90, 180, 270, 0] {
+            angle = angle.clockwise
+            precondition(angle.rawValue == degrees)
+            precondition(DisplayOrientation(reply: "ROTATION|\(degrees)") == angle)
+            precondition(angle.command == "\nROTATE|\(degrees)\n")
+        }
+        for invalid in ["ROTATION|ERR", "ROTATION|360", "ROTATION|-90", "ROTATION|090", "ROTATION|90|0", "ROTATE|90"] {
+            precondition(DisplayOrientation(reply: invalid) == nil)
+        }
+        for profile in BoardProfile.supported {
+            let rotated = DisplayRole(line: "ROLE=aiscreen3|\(profile.id)|\(profile.height)|\(profile.width)")
+            precondition(rotated?.profile == profile)
+        }
     }
 
     static func verifyGeometry() {

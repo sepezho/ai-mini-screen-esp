@@ -302,6 +302,15 @@ a colon, and a bounded caption. The frame builder substitutes invalid field
 characters and bounds field lengths before transmission. Keep tests for
 payload size, empty notes, and extra or malformed fields.
 
+A rotation-capable board also sends ROTATION|0, ROTATION|90, ROTATION|180,
+or ROTATION|270 after its ROLE line. The angle is clockwise relative to the
+board profile's default. The menu bar Rotate 90° clockwise action sends an
+absolute ROTATE|degrees command. The board saves changes in NVS, refreshes
+its layout, and replies with ROLE and ROTATION. ROTATION|ERR reports a failed
+change. Retrying the same absolute angle does not rotate the display again.
+On rectangular boards, width and height swap at 90° and 270°.
+Upgrade older firmware once to enable the control.
+
 The host translates frames for ROLE=aiscreen2 (AI2), ROLE=aiscreen (AI1),
 and ROLE=uni (DashUni). AI2 carries the roster and provider totals. AI1 carries
 a compact summary. DashUni receives drawing instructions. Upgrade supported
