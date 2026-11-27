@@ -8,6 +8,7 @@ enum DisplayMode: String, CaseIterable, Identifiable {
     case message = "Message"
     case limits = "Limits"
     case tokens = "Token usage"
+    case canvas = "AI Canvas"
 
     var id: String { rawValue }
     var shortName: String { self == .tokens ? "Tokens" : rawValue }
@@ -21,6 +22,7 @@ enum DisplayMode: String, CaseIterable, Identifiable {
         case .message: "text.alignleft"
         case .limits: "gauge.with.dots.needle.50percent"
         case .tokens: "chart.pie"
+        case .canvas: "paintbrush.pointed"
         }
     }
 }
@@ -225,6 +227,9 @@ struct SessionDisplay {
         case .tokens:
             return frame("Token usage", "Local usage", tokenLines.prefix(5).joined(separator: "~"),
                          footer: "Observed token counts")
+        case .canvas:
+            return frame("AI Canvas", "Waiting for layout", "Use the AI Screen skill to send a layout.",
+                         footer: "Local agent display")
         case .counts, .activity, .compact:
             return frame("Active agents", "\(values.count) open", "Claude  \(claude)   Codex  \(codex)",
                          footer: count)

@@ -9,7 +9,7 @@ mkdir -p "$CODEX_HOME" "$CLAUDE_CONFIG_DIR" "$(dirname "$binary")" "$tmp/AI Scre
 cp Build/AIScreen.plist "$tmp/AI Screen.app/Contents/Info.plist"
 cp Firmware/boards.json "$tmp/AI Screen.app/Contents/Resources/boards.json"
 xcrun swiftc -DAISCREEN_TEST -parse-as-library \
-    Sources/{Events,SessionDisplay,Frame,Serial,FirmwareInstaller,T3Status,UsageReader}.swift \
+    Sources/{Events,SessionDisplay,Frame,Serial,Canvas,FirmwareInstaller,T3Status,UsageReader}.swift \
     Tests/Mac/{Integration,UsageFixtures}.swift -o "$binary"
 if [[ ${1:-} == --usb ]]; then
     "$binary" usb

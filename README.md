@@ -6,7 +6,7 @@ AI Screen puts Claude Code, OpenAI Codex, and supported local T3 Code activity o
 
 [View Claude Code and Codex animations](Tests/Firmware/Goldens/motion.gif) · [USB connection diagram](docs/overview.svg)
 
-[AI.txt](AI.txt) is the operator and maintainer guide. It covers setup, display presets, local activity and usage inputs, firmware and USB contracts, hardware profiles, and how to extend and test the project.
+[AI.txt](AI.txt) is the operator and maintainer guide. It covers setup, display presets, AI Canvas, local activity and usage inputs, firmware and USB contracts, hardware profiles, and how to extend and test the project.
 
 ## Install
 
@@ -86,6 +86,31 @@ Use this command to send text from a local agent or shell while the app is runni
 '/Applications/AI Screen.app/Contents/MacOS/AIScreen' --message 'Build finished. Please review.'
 ```
 
+## AI Canvas
+
+AI Canvas lets a local agent put text, shapes, or images on the ESP display. In **Screen setup**, enable **AI Canvas** and select it, or add it to the carousel. Use canvas-capable firmware. Scenes persist on this Mac until replaced or cleared. The app redraws a stored scene for the current screen geometry and rotation.
+
+Click **Copy Skill Install Prompt**, then paste it into Claude Code or Codex. The agent runs the bundled installer for its own profile and verifies the result. Open a new agent session if needed, then ask it to use [`ai-screen`](Resources/ai-screen/SKILL.md). Copy a fresh prompt if you move the app. Existing custom skills are preserved.
+
+A terminal can send a scene directly.
+
+```sh
+app='/Applications/AI Screen.app/Contents/MacOS/AIScreen'
+"$app" --canvas show <<'JSON'
+{"background":"#101827","elements":[{"type":"text","x":80,"y":90,"width":840,"height":280,"text":"Build passed","size":110,"color":"#F1F5F9","bold":true,"align":"center"}]}
+JSON
+"$app" --canvas status
+```
+
+To expose AI Canvas as a local stdio MCP server, register the installed app with the CLI you use. Adjust the executable path if needed. [Claude Code MCP](https://code.claude.com/docs/en/mcp), [Codex MCP](https://developers.openai.com/codex/mcp).
+
+```sh
+claude mcp add --transport stdio --scope user ai-screen -- "$app" --mcp
+codex mcp add ai-screen -- "$app" --mcp
+```
+
+See **AI Canvas** in [AI.txt](AI.txt) for the scene fields and tool arguments.
+
 ## Integrations and data
 
 Claude Code and Codex CLI notify the app via their local command hooks. The app has no network client or authentication flow. The hook reads the event from stdin and records a hash of the session identifier, provider, timestamp, and a fixed English activity caption derived locally from the hook event. Subagent IDs are hashed in the same way. Prompts, transcripts, paths, credentials and tool arguments are excluded. A local message is stored only when explicitly sent.
@@ -96,6 +121,7 @@ AI Screen detects supported local T3 Code activity through read-only runtime rec
 
 ## Verification
 
+- `Tests/Mac/canvas.sh` checks Canvas rendering, scene validation, and CLI and MCP round trips in an isolated store.
 - `Tests/Mac/screenshot.sh` exercises menu bar launch, hover, click and dismissal, then captures native light and dark views in `dist/screenshots`. Run it from a logged-in macOS desktop.
 - `Tests/Mac/integration.sh` checks hook setup, event mapping, carousel timing, and local runtime inputs with temporary profiles. Run with `--usb` to check an attached display using a synthetic frame. Quit the running panel before testing its serial port.
 - `python3 Tests/Mac/harnesses.py` runs the installed Codex and Claude CLIs against a localhost fixture. `Tests/Mac/t3-status.sh` exercises the T3 SQLite adapter with synthetic local state.

@@ -96,7 +96,7 @@ def main():
         build_env = {"HOME": os.environ["HOME"], "PATH": os.environ["PATH"]}
         checked(["xcrun", "swiftc", "-DAISCREEN_TEST", "-parse-as-library",
                  *[str(source / "Sources" / (name + ".swift")) for name in
-                    ("Events", "SessionDisplay", "Frame", "Serial", "FirmwareInstaller", "T3Status", "UsageReader")],
+                    ("Events", "SessionDisplay", "Frame", "Serial", "Canvas", "FirmwareInstaller", "T3Status", "UsageReader")],
                  str(source / "Tests/Mac/Integration.swift"), str(source / "Tests/Mac/UsageFixtures.swift"), "-o", binary], build_env, root)
         checked([binary, "configure"], environment, root)
         base = f"http://127.0.0.1:{server.server_port}"

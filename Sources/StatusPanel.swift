@@ -26,6 +26,8 @@ struct StatusPanel: View {
             displayControls
             displayRotation
             Divider()
+            canvasControls
+            Divider()
             integrations
             if let port = flashPort {
                 confirmation(port)
@@ -229,6 +231,29 @@ struct StatusPanel: View {
                         .keyboardShortcut(.return, modifiers: [.command])
                         .disabled(model.message.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 }
+            }
+        }
+    }
+
+    private var canvasControls: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack {
+                Label("AI Canvas", systemImage: "paintbrush.pointed")
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(ink)
+                Spacer()
+                Button("Copy Skill Install Prompt") { model.copyCanvasSkillPrompt() }
+                    .buttonStyle(QuietButton(foreground: accent))
+                    .help("Copy a prompt to paste into Claude Code or Codex")
+            }
+            if model.currentMode == .canvas && connected && !model.ports.contains(where: \.canvasSupported) {
+                Text("Update the display firmware to show agent layouts.")
+                    .font(.caption).foregroundStyle(subdued)
+            } else if model.currentMode == .canvas {
+                let message = model.ports.contains(where: \.canvasFailed) ? "A display could not load the layout. Send it again to retry."
+                    : model.hasDisplayedCanvas ? "Layout shown on the display."
+                    : "Ask Claude Code or Codex to use the ai-screen skill."
+                Text(message).font(.caption).foregroundStyle(subdued)
             }
         }
     }

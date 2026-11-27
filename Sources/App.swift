@@ -76,6 +76,8 @@ final class ScreenModel: ObservableObject {
     private var usageReadInProgress = false
     private var usage = UsageSnapshot(limitLines: [], tokenLines: [])
 
+    private var canvasFileKey: String?
+    private var canvasDocument: CanvasDocument?
     private var timer: Timer?
 
     init(defaults: UserDefaults = .standard) {
@@ -142,7 +144,8 @@ final class ScreenModel: ObservableObject {
         let frame = display.frame(mode: active, mascot: mascot, now: now, showSubagents: showSubagents,
                                   allowInterruptions: !carouselEnabled, limitLines: usage.limitLines,
                                   tokenLines: usage.tokenLines)
-        serial.update(frame: frame) { [weak self] ports, candidates, unrecognized in
+        let canvas = active == .canvas ? refreshCanvas() : nil
+        serial.update(frame: frame, canvas: canvas) { [weak self] ports, candidates, unrecognized in
             Task { @MainActor [weak self] in
                 guard let self else { return }
                 if self.ports != ports { self.ports = ports }
@@ -158,6 +161,32 @@ final class ScreenModel: ObservableObject {
                 }
             }
         }
+    }
+
+    private func refreshCanvas() -> CanvasDocument? {
+        let info = try? FileManager.default.attributesOfItem(atPath: CanvasStore.location.path)
+        let fingerprint = info.map { "\($0[.systemFileNumber] ?? ""):\($0[.modificationDate] ?? ""):\($0[.size] ?? "")" }
+        if fingerprint != canvasFileKey {
+            canvasFileKey = fingerprint
+            canvasDocument = fingerprint == nil ? nil : CanvasStore.read()
+        }
+        return canvasDocument
+    }
+
+    var hasDisplayedCanvas: Bool {
+        guard let revision = canvasDocument?.revision else { return false }
+        let displays = ports.filter(\.canvasSupported)
+        return !displays.isEmpty && displays.allSatisfy { $0.displayedCanvas == revision }
+    }
+
+    func copyCanvasSkillPrompt(to clipboard: NSPasteboard = .general) {
+        guard let executable = Bundle.main.executableURL else {
+            notice = "The AI Screen executable could not be found."
+            return
+        }
+        clipboard.clearContents()
+        let copied = clipboard.setString(CanvasSkillInstaller.prompt(for: executable), forType: .string)
+        notice = copied ? "Prompt copied. Paste it into Claude Code or Codex." : "Could not copy the installation prompt."
     }
 
     private func pollHarness(uptime: TimeInterval) {
@@ -260,6 +289,16 @@ final class ScreenModel: ObservableObject {
 enum EntryPoint {
     @MainActor static func main() {
         let args = CommandLine.arguments
+        if args.dropFirst().first == "--install-skill" {
+            exit(CanvasSkillInstaller.run(Array(args.dropFirst(2))))
+        }
+        if args.dropFirst().first == "--canvas" {
+            exit(CanvasCommand.run(Array(args.dropFirst(2))))
+        }
+        if args.dropFirst().first == "--mcp" {
+            CanvasMCP.start()
+            return
+        }
         if args.count > 1 && ["--hook", "--message", "--agent-event"].contains(args[1]) {
             EventInbox.receive(args)
             return

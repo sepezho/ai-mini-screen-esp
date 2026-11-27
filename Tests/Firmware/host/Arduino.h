@@ -36,7 +36,12 @@ inline void analogWrite(int, int) {}
 struct TestSerial {
   std::deque<char> bytes;
   std::string replies;
-  void begin(int baud) { assert(baud == 115200); }
+  size_t rxSize = 0;
+  size_t setRxBufferSize(size_t size) {
+    rxSize = size;
+    return size;
+  }
+  void begin(int baud) { assert(baud == 115200 && rxSize >= 415); }
   void println(const char *s) {
     replies += s;
     replies += '\n';

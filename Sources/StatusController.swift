@@ -205,6 +205,13 @@ private extension StatusController {
         toggle()
         try await settle()
         try check(popover.isShown && pinned, "Click did not pin the popover")
+        let clipboard = NSPasteboard.withUniqueName()
+        defer { clipboard.releaseGlobally() }
+        model.copyCanvasSkillPrompt(to: clipboard)
+        let prompt = clipboard.string(forType: .string) ?? ""
+        try check(prompt.contains("--install-skill claude") && prompt.contains("--install-skill codex") &&
+                  prompt.contains("--canvas status"), "Copied prompt is missing installation or verification commands")
+        model.notice = ""
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         for screen in DisplayMode.allCases { model.setScreen(screen, enabled: true) }
         for (name, appearance, mode, carousel) in [

@@ -10,6 +10,8 @@ mkdir -p "$bundle/Contents/MacOS"
 mkdir -p "$bundle/Contents/Resources/AIScreen"
 find Firmware/AIScreen -maxdepth 1 -type f \( -name "*.ino" -o -name "*.h" -o -name "*.cpp" \) -exec cp {} "$bundle/Contents/Resources/AIScreen/" \;
 cp Firmware/boards.json "$bundle/Contents/Resources/boards.json"
+mkdir -p "$bundle/Contents/Resources/ai-screen"
+cp Resources/ai-screen/SKILL.md "$bundle/Contents/Resources/ai-screen/SKILL.md"
 cp Build/AIScreen.plist "$bundle/Contents/Info.plist"
 for arch in arm64 x86_64; do
     xcrun swiftc -O -target "$arch-apple-macos14.0" -parse-as-library \

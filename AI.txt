@@ -155,6 +155,70 @@ pagination operates independently and accommodates more agents than fit at
 once. Subagent counts toggles the gray subtotal. Animation controls provider
 artwork. The layouts and art are built into the firmware.
 
+AI CANVAS
+---------
+
+AI Canvas accepts a scene from a local terminal or MCP client. Enable the
+preset in Screen setup and select it directly or through the carousel.
+The app renders the saved scene when AI Canvas is visible and redraws it for
+the attached panel geometry and rotation. It keeps the current scene on
+this Mac across app restarts until a new scene replaces it or it is cleared.
+
+Copy Skill Install Prompt copies instructions with the actual app path.
+Paste them into the local Claude Code or Codex session. The agent runs
+--install-skill claude or --install-skill codex for its own profile and
+verifies the printed SKILL.md path and --canvas status. The installer writes
+to CLAUDE_CONFIG_DIR/skills or ~/.claude/skills for Claude Code and to
+CODEX_HOME/skills or ~/.codex/skills for Codex. Existing custom skills are
+preserved. Copy a fresh prompt after moving the app. The template is
+Resources/ai-screen/SKILL.md.
+
+The local executable commands are
+
+    app='/Applications/AI Screen.app/Contents/MacOS/AIScreen'
+    "$app" --canvas show < scene.json
+    "$app" --canvas status
+    "$app" --canvas clear
+
+--canvas show takes one JSON scene of up to 768 KiB on stdin. It contains
+an optional background color and an elements array of up to 48 items.
+Items draw in array order. Positions run from 0 to 1000 and box dimensions
+from 1 to 1000, with the origin at top left. Colors use #RRGGBB. Each
+element declares one of these types.
+
+    text     x, y, width, height, text, size, color, bold, align
+    rect     x, y, width, height, color
+    line     x, y, x2, y2, color, stroke
+    circle   x, y, radius, color
+    image    x, y, width, height, data
+
+Text accepts 1 to 4096 UTF-8 bytes, wraps, and clips to its box. Text size
+runs from 20 to 350 per 1000 units of the display's short side. bold is a
+boolean. align is left, center, or right. Line stroke runs from 1 to 100.
+A circle's x and y are its center, and its radius runs from 1 to 500.
+An image fits inside its box and uses plain base64 of valid PNG or JPEG
+data. Each decoded image can be up to 350 KiB and 1600 x 1600 pixels.
+Use local files as input for the image conversion.
+
+--mcp serves newline-delimited JSON-RPC on stdio. show_canvas takes
+{"scene": <same JSON scene>}. canvas_status returns whether a scene is
+stored along with the stored element count and revision when available.
+clear_canvas clears it. Successful submission confirms the local save.
+Display output requires a running app, a connected supported ESP, and the
+AI Canvas view visible on the screen.
+
+To register the server in your chosen local CLI, use
+
+    claude mcp add --transport stdio --scope user ai-screen -- "$app" --mcp
+    codex mcp add ai-screen -- "$app" --mcp
+
+Restart the CLI if it does not discover the skill or server. Use the actual
+app path when registering. Review the provider's configuration guide as
+needed.
+
+    https://code.claude.com/docs/en/mcp
+    https://developers.openai.com/codex/mcp
+
 INTEGRATION AND PRIVACY
 -----------------------
 
@@ -262,6 +326,7 @@ SOURCE MAP
 - Sources/App.swift manages app lifecycle, preferences and transmission.
   Sources/StatusController.swift and Sources/StatusPanel.swift implement the
   menu bar popover, display controls, firmware selection and hook setup.
+  Sources/CanvasSkillInstaller.swift installs the bundled agent skill.
 - Sources/Events.swift handles hook ingestion, fixed activity classification,
   atomic hook config changes and the local event inbox.
   Sources/SessionDisplay.swift reduces events to timed views and agent rows.

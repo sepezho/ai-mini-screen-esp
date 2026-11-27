@@ -44,8 +44,9 @@ struct Integration {
             verifyRotation()
             verifyGeometry()
             verifyDisplayOrientation()
+            SerialScreens.verifyCanvasTransport(frame: SessionDisplay().frame(mode: .activity, mascot: true, now: Date()))
             try verifyUsageReader()
-            print("PASS hook lifecycle, carousel, geometry, usage freshness, privacy and packet framing")
+            print("PASS hook lifecycle, carousel, geometry, Canvas ACK transport, usage freshness, privacy and packet framing")
         }
     }
 

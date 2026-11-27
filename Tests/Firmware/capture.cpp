@@ -63,7 +63,7 @@ std::string identity(unsigned turns) {
   const int w = sideways ? board.height() : board.width();
   const int h = sideways ? board.width() : board.height();
   return std::string("ROLE=aiscreen3|") + board.id + "|" + std::to_string(w) + "|" +
-         std::to_string(h) + "\nROTATION|" + std::to_string(turns * 90) + "\n";
+         std::to_string(h) + "\nROTATION|" + std::to_string(turns * 90) + "\nCANVAS|1\n";
 }
 
 void rotateTests() {
@@ -143,6 +143,144 @@ void rotateTests() {
   preferenceStorageAvailable = true;
   savedOrientationExists = false;
   setup();
+  Serial.replies.clear();
+}
+
+std::string canvasStart() {
+  return "CANVAS|BEGIN|" + std::to_string(display.logicalWidth) + "|" +
+         std::to_string(display.logicalHeight) + "\n";
+}
+
+std::string pixels(size_t count, unsigned color) {
+  std::string line = "CANVAS|PIXELS|";
+  while (count) {
+    const auto n = std::min<size_t>(count, UINT16_MAX);
+    char run[9];
+    snprintf(run, sizeof(run), "%04x%04x", static_cast<unsigned>(n), color);
+    line += run;
+    count -= n;
+  }
+  return line + "\n";
+}
+
+void canvasTests() {
+  const std::string fallback = std::string(fixtures[2].wire) + "\n";
+  auto expect = [](const std::string &line, uint32_t now, const std::string &reply) {
+    Serial.replies.clear();
+    send(line, now);
+    assert(Serial.replies == reply);
+  };
+  uint32_t t = 200;
+  send(fallback, t);
+  const auto priorGlass = display.glass;
+  size_t capacity = display.glass.size();
+  int writes = display.writes;
+
+  expect(canvasStart(), ++t, "CANVAS|NEXT\n");
+  assert(upload.active && !canvasVisible && display.writes == writes);
+  std::string chunk = "CANVAS|PIXELS|";
+  for (unsigned i = 0; i < 50; ++i) {
+    char run[9];
+    snprintf(run, sizeof(run), "0001%04x", i);
+    chunk += run;
+  }
+  expect(chunk.substr(0, 160), ++t, "");
+  expect(chunk.substr(160) + "\r\n", ++t, "CANVAS|NEXT\n");
+  tick(t += 160);
+  assert(upload.active && display.writes == writes && display.glass == priorGlass);
+  expect(pixels(capacity - 50, 0xBEEF), ++t, "CANVAS|NEXT\n");
+  assert(display.writes == writes);
+  expect("CANVAS|END\n", ++t, "CANVAS|OK\n");
+  assert(canvasVisible && !upload.active && display.writes == ++writes && display.top == 0 &&
+         display.height == display.logicalHeight);
+  for (size_t i = 0; i < capacity; ++i) assert(display.glass[i] == (i < 50 ? i : 0xBEEF));
+
+  const auto acceptedGlass = display.glass;
+  expect("CANVAS|KEEP\n", t += 3000, "");
+  assert(lastEvent == t && display.writes == writes);
+  expect(canvasStart(), ++t, "CANVAS|NEXT\n");
+  expect("CANVAS|PIXELS|0001F800\n", ++t, "CANVAS|NEXT\n");
+  expect("CANVAS|PIXELS|00000000\n", ++t, "CANVAS|ERR\n");
+  assert(canvasVisible && !upload.active && display.writes == writes && display.glass == acceptedGlass);
+  expect("CANVAS|KEEP\n", t += 5900, "");
+  tick(t + StandbyMillis);
+  assert(canvasVisible && display.writes == writes && display.glass == acceptedGlass);
+  tick(t += StandbyMillis + 1);
+  assert(!canvasVisible && display.writes == ++writes && screen.view == View::Standby);
+  expect("CANVAS|KEEP\n", ++t, "CANVAS|ERR\n");
+
+  auto reject = [&](const std::string &line) {
+    expect(canvasStart(), ++t, "CANVAS|NEXT\n");
+    expect(line, ++t, "CANVAS|ERR\n");
+    assert(!upload.active && !canvasVisible);
+  };
+  reject("CANVAS|BEGIN|99|99\n");
+  reject("CANVAS|END\n");
+  reject("CANVAS|PIXELS|\n");
+  reject("CANVAS|PIXELS|FFFF\n");
+  reject("CANVAS|PIXELS|0001g000\n");
+  reject("CANVAS|PIXELS|0000ABCD\n");
+  reject("CANVAS|PIXELS|" + chunk.substr(14) + "0001ffff\n");
+  reject("CANVAS|PIXELS|0001AB" + std::string(1, '\0') + "D\n");
+  reject("CANVAS|PIXELS|" + std::string(480, '1') + "\n");
+  reject(pixels(capacity + 1, 0x1234));
+  expect("CANVAS|END\n", ++t, "CANVAS|ERR\n");
+  expect("CANVAS|PIXELS|0001FFFF\n", ++t, "CANVAS|ERR\n");
+
+  // A repeated structured frame repaints the glass when leaving Canvas.
+  for (const auto *wire : {fixtures[2].wire, fixtures[0].wire, fixtures[1].wire}) {
+    const std::string frame = std::string(wire) + "\n";
+    send(frame, ++t);
+    expect(canvasStart(), ++t, "CANVAS|NEXT\n");
+    expect(pixels(capacity, 0x001F), ++t, "CANVAS|NEXT\n");
+    expect("CANVAS|END\n", ++t, "CANVAS|OK\n");
+    expect(frame, ++t, "");
+    assert(!canvasVisible && !upload.active);
+    checkPixels((t - sceneStart) / panel::FrameMillis);
+    expect(canvasStart(), ++t, "CANVAS|NEXT\n");
+    expect("CANVAS|PIXELS|0001FFFF\n", ++t, "CANVAS|NEXT\n");
+    expect(frame, ++t, "");
+    assert(!canvasVisible && !upload.active);
+    checkPixels((t - sceneStart) / panel::FrameMillis);
+  }
+
+  // Absolute rotation changes geometry and cancels the pending raster.
+  expect(canvasStart(), ++t, "CANVAS|NEXT\n");
+  expect("ROTATE|0\n", ++t, identity(0));
+  assert(upload.active);
+  expect("ROTATE|90\n", ++t, "CANVAS|ERR\n" + identity(1));
+  assert(!upload.active && !canvasVisible);
+  expect(canvasStart(), ++t, "CANVAS|NEXT\n");
+  expect(pixels(capacity, 0xF800), ++t, "CANVAS|NEXT\n");
+  expect("CANVAS|END\n", ++t, "CANVAS|OK\n");
+  assert(canvasVisible && display.height == board.width());
+  expect("ROTATE|0\n", ++t, identity(0));
+  assert(!canvasVisible && display.height == board.height());
+
+  // Upload deadlines use unsigned elapsed time across millis() wraparound.
+  t = UINT32_MAX - 4000;
+  send(fallback, t);
+  expect(canvasStart(), t, "CANVAS|NEXT\n");
+  expect("CANVAS|PIXELS|0001FFFF\n", ++t, "CANVAS|NEXT\n");
+  writes = display.writes;
+  expect("CANVAS|PIXELS|000", t, "");
+  tick(t + UploadIdleMillis - 1);
+  assert(upload.active && display.writes == writes && Serial.replies.empty());
+  tick(t += UploadIdleMillis);
+  assert(!upload.active && !canvasVisible && Serial.replies == "CANVAS|ERR\n" &&
+         screen.view == View::Standby);
+
+  expect(canvasStart(), t, "CANVAS|NEXT\n");
+  for (uint32_t elapsed = 7000; elapsed < UploadLimitMillis; elapsed += 7000)
+    expect("CANVAS|PIXELS|00010000\n", t + elapsed, "CANVAS|NEXT\n");
+  Serial.replies.clear();
+  tick(t + UploadLimitMillis);
+  assert(!upload.active && Serial.replies == "CANVAS|ERR\n");
+
+  screen = Screen{};
+  lastEvent = 0;
+  sceneStart = 0;
+  dirty = true;
   Serial.replies.clear();
 }
 
@@ -319,8 +457,9 @@ int main(int argc, char **argv) {
   if (argc != 2) return 2;
   setup();
   rotateTests();
+  canvasTests();
   if (std::string(argv[1]) == "--rotation-only") {
-    std::cout << "Rotation passed for " << board.id << ".\n";
+    std::cout << "Rotation and Canvas passed for " << board.id << ".\n";
     return 0;
   }
   protocolTests();
@@ -353,5 +492,5 @@ int main(int argc, char **argv) {
   still("limits", limitsWire, dir, start + 7500);
   still("usage", usageWire, dir, start + 8000);
   responsive(dir);
-  std::cout << "AI1–AI3, persisted rotation, standby, partial SPI and responsive layout checks passed.\n";
+  std::cout << "AI1–AI3, Canvas, persisted rotation, standby, partial SPI and responsive layout checks passed.\n";
 }

@@ -4,6 +4,9 @@
 !/AI.txt
 !/LICENSE
 !/build.sh
+!/Resources/
+!/Resources/ai-screen/
+!/Resources/ai-screen/SKILL.md
 !/Sources/
 !/Sources/*.swift
 !/Build/

@@ -47,8 +47,8 @@ def build_capture(gfx, temp):
                 gfx / "Adafruit_GFX.cpp", "-o", binary]
     subprocess.run(compiler, check=True)
     subprocess.run([binary, temp], check=True)
-    # Exercise the actual rotated write window on both rectangular orientations.
-    for profile in (1, 8):
+    # Exercise both rectangular orientations and a canvas larger than one run.
+    for profile in (1, 8, 9):
         subprocess.run([*compiler, f"-DAI_SCREEN_BOARD={profile}"], check=True)
         subprocess.run([binary, "--rotation-only"], check=True)
 
